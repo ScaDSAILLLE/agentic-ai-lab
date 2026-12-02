@@ -1,0 +1,9 @@
+.venv*/
+__pycache__/
+*.pyc
+models/
+voice/
+runs/
+*.local.json
+*.trace
+*.log

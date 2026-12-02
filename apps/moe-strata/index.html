@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MoE &amp; Strata · Agentic AI Performance Lab</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+<header><div class="wrap header-inner">
+  <a class="brand" href="/">ScaDS.AI · Performance Lab</a>
+  <nav aria-label="Stationen"><a href="/kv-cache/">KV-Cache</a><a aria-current="page" href="/moe-strata/">MoE &amp; Strata</a><a href="/tts/">TTS</a></nav>
+</div></header>
+<main class="wrap">
+  <h1>Welche Experten passen ins VRAM?</h1>
+  <p class="lead">Reserviert VRAM für ausgewählte MoE-Gewichte. Probiert, wie sich Aufgabe und Cache-Regel auf die Trefferquote auswirken.</p>
+
+  <section class="panel">
+    <div class="stage-header"><h2>Routing durchspielen</h2><span class="stamp" id="trace-source"></span></div>
+    <div class="controls">
+      <label>Aufgabe<select class="scenario" id="scenario"><option value="betrieb">Betriebsanleitung</option><option value="code">Code</option></select></label>
+      <label>Expert-Cache<select id="budget"><option value="0">0 GiB</option><option value="0.5">0,5 GiB</option><option value="1">1 GiB</option><option value="2">2 GiB</option><option value="4" selected>4 GiB</option><option value="8">8 GiB</option></select></label>
+    </div>
+    <p class="status" id="trace-status" role="status"></p>
+    <div id="replay-results" hidden>
+      <div class="table-wrap">
+        <table><thead><tr><th>Cache-Regel</th><th>Treffer</th><th>Nachladevolumen</th><th>Belegt am Ende</th></tr></thead><tbody id="replay-table"></tbody></table>
+      </div>
+      <div id="replay-chart" role="img"></div>
+      <div class="legend"><span><i class="swatch"></i>Treffer</span><span><i class="swatch alt"></i>Fehlende Experten</span></div>
+      <details>
+        <summary>Wie wird gerechnet?</summary>
+        <p>LRU startet leer, lädt bei jedem Miss und verdrängt den längsten nicht genutzten Experten. Das Profil lädt häufige Experten aus einem separaten Profil-Trace vor. Misses zählen als Nachladevolumen und verändern das Profil nicht. Vorladen wird in der Tabelle nicht als Transfer während der Anfrage gezählt.</p>
+        <p>Die Übung vereinfacht Speicheraufteilung und Miss-Behandlung. Die echte Engine kann beispielsweise Experten auf der CPU rechnen. Aus dem Replay ergeben sich keine Laufzeiten.</p>
+      </details>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="stage-header"><h2>Decode auf der Workstation</h2><span class="stamp" id="moe-health"></span></div>
+    <p id="live-mode"></p>
+    <button class="primary" type="button" id="live">Aufgabe live messen</button>
+    <p class="status" id="live-status" role="status"></p>
+    <dl id="live-readings" class="reading" hidden></dl>
+    <details id="live-output" hidden><summary>Modellausgabe</summary><pre></pre></details>
+    <h3 style="margin-top: 1.25rem">Aufgezeichnete Referenzläufe</h3>
+    <div class="table-wrap">
+      <table id="bench" hidden><thead><tr><th>Lauf</th><th>Decode, Median</th><th>Spanne</th><th>Geräte-VRAM, Peak-Median</th><th>Wiederholungen</th></tr></thead><tbody></tbody></table>
+    </div>
+    <p id="bench-note"></p>
+  </section>
+
+  <section class="panel">
+    <h2>Was Strata zusätzlich zeigt</h2>
+    <p>Strata kann häufig angefragte Experten vorladen und die Platzierung an die Aufgabe anpassen. Je nach Build und Modell kommen VRAM, RAM und der Zugriff auf Modelldateien ins Spiel. Expert-Gewichte sind Modellparameter. Im KV-Cache liegen dagegen Zustände für bereits verarbeitete Tokens.</p>
+    <p>Strata unterstützt ausgewählte Modellfamilien und Quantisierungen, zum Beispiel Qwen3.6-35B-A3B in den dokumentierten Varianten. Für sonstige GGUFs muss die Unterstützung geprüft werden. Der Live-Versuch hier nutzt llama.cpp mit Qwen3-30B-A3B.</p>
+    <p><a href="https://github.com/Niko1221/Strata" rel="noopener noreferrer" target="_blank">Strata auf GitHub</a> · <a href="https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md" rel="noopener noreferrer" target="_blank">Unterstützte Modelle</a> · <a href="https://www.youtube.com/watch?v=_QfCPDQx4mA" rel="noopener noreferrer" target="_blank">Strata-Video auf YouTube ↗</a></p>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sprachausgabe · Agentic AI Performance Lab</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+<header><div class="wrap header-inner">
+  <a class="brand" href="/">ScaDS.AI · Performance Lab</a>
+  <nav aria-label="Stationen"><a href="/kv-cache/">KV-Cache</a><a href="/moe-strata/">MoE &amp; Strata</a><a aria-current="page" href="/tts/">TTS</a></nav>
+</div></header>
+<main class="wrap">
+  <h1>Wann beginnt der Assistent zu sprechen?</h1>
+  <p class="lead">Sopro auf der CPU und OmniVoice auf der GPU sprechen denselben Text. Hört auf die Wartezeit und darauf, wie beide Zahlen aussprechen.</p>
+  <section class="panel">
+    <form id="speech-form">
+      <div class="controls"><button id="short" type="button">Kurze Bestätigung</button><button id="long" type="button">Längere Durchsage</button></div>
+      <p style="margin-top:.75rem"><label for="text">Text</label>
+        <textarea id="text" maxlength="500" required></textarea></p>
+      <div class="controls">
+        <label>Sopro-Ausgabe<select id="mode"><option value="stream">Streaming</option><option value="batch">Komplette Datei</option></select></label>
+        <label>Direkt hören<select id="listen"><option value="sopro">Sopro</option><option value="omnivoice">OmniVoice</option><option value="none">Nur messen</option></select></label>
+        <button id="start" class="primary" type="submit">Beide parallel starten</button>
+        <button id="stop" type="button" disabled>Abbrechen</button>
+      </div>
+    </form>
+    <p class="status" id="session-status" role="status"></p>
+  </section>
+  <div class="grid">
+    <section class="panel" id="sopro">
+      <div class="stage-header"><h2>Sopro v2 Turbo · CPU</h2><span class="stamp" id="sopro-health"></span></div>
+      <p class="status" id="sopro-status" role="status"></p>
+      <dl class="reading" id="sopro-timing"></dl>
+      <canvas id="sopro-chart" height="70" role="img" aria-label="CPU-Last des Sopro-Workers"></canvas>
+      <small id="sopro-resource">CPU und Prozess-RAM</small>
+      <audio id="sopro-audio" controls hidden aria-label="Sopro-Ausgabe"></audio>
+    </section>
+    <section class="panel" id="omnivoice">
+      <div class="stage-header"><h2>OmniVoice · GPU</h2><span class="stamp" id="omnivoice-health"></span></div>
+      <p class="status" id="omnivoice-status" role="status"></p>
+      <dl class="reading" id="omnivoice-timing"></dl>
+      <canvas id="omnivoice-chart" height="70" role="img" aria-label="CPU-Last des OmniVoice-Workers"></canvas>
+      <small id="omnivoice-resource">CPU, Prozess-RAM und CUDA-Tensorspeicher</small>
+      <audio id="omnivoice-audio" controls hidden aria-label="OmniVoice-Ausgabe"></audio>
+    </section>
+  </div>
+  <section class="panel">
+    <h2>Streaming und komplette Datei vergleichen</h2>
+    <p>Startet denselben Text erneut mit der anderen Sopro-Einstellung. Vergleicht den ersten Audioblock im Browser und die gesamte Synthesezeit. Bei direkter Wiedergabe zeigt das Lab zusätzlich den geschätzten Wiedergabestart. RTF ist Synthesezeit geteilt durch Audiodauer.</p>
+    <div class="table-wrap" id="history" hidden><table>
+      <thead><tr><th>Lauf</th><th>Engine</th><th>Erster Block im Browser</th><th>Synthese</th><th>RTF</th></tr></thead><tbody id="runs"></tbody>
+    </table></div>
+  </section>
+</main>
+</body>
+</html>

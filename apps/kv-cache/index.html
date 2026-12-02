@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KV-Cache · Agentic AI Performance Lab</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+<header><div class="wrap header-inner">
+  <a class="brand" href="/">ScaDS.AI · Performance Lab</a>
+  <nav aria-label="Stationen"><a aria-current="page" href="/kv-cache/">KV-Cache</a><a href="/moe-strata/">MoE &amp; Strata</a><a href="/tts/">TTS</a></nav>
+</div></header>
+<main class="wrap">
+  <h1>Ein Handbuch, zwei Fragen</h1>
+  <p class="lead">Zwei Agenten verwenden dasselbe Handbuch. Sagt voraus, wie viele Tokens sie gemeinsam nutzen können, und verschiebt anschließend die wechselnde Request-ID.</p>
+  <section class="panel">
+    <div class="stage-header"><h2>Versuch starten</h2><span class="stamp" id="kv-health"></span></div>
+    <form id="kv-form" class="controls">
+      <label>Handbuch<select id="length"><option value="4096">4.096 Tokens</option><option value="8192" selected>8.192 Tokens</option><option value="12000">12.000 Tokens</option></select></label>
+      <label>Request-ID<select id="placement"><option value="late">Nach dem Handbuch</option><option value="early">Vor dem Handbuch</option></select></label>
+      <label>Reihenfolge<select id="order"><option value="cold-first">Erst ohne Wiederverwendung</option><option value="warm-first">Erst mit Wiederverwendung</option></select></label>
+      <button class="primary" id="start" type="submit">A/B messen</button>
+    </form>
+    <p class="status" id="status" role="status"></p>
+  </section>
+  <section id="results" class="panel" hidden>
+    <div class="stage-header"><h2>Antwortzeit</h2><span class="stamp">Live gemessen</span></div>
+    <p id="prefix"></p>
+    <div id="timeline" role="img"></div>
+    <div class="legend"><span><i class="swatch alt"></i>Anfrage bis zum ersten Text</span><span><i class="swatch neutral"></i>Erster Text bis Abschluss</span></div>
+    <div class="table-wrap">
+      <table><thead><tr><th>Lauf</th><th>Cache-Tokens</th><th>Neu berechnet</th><th>Prefill</th><th>Decode</th></tr></thead><tbody id="metrics"></tbody></table>
+    </div>
+    <details><summary>Modellausgaben ansehen</summary><pre id="answers"></pre></details>
+  </section>
+  <section class="panel" id="history" hidden>
+    <h2>Messpaare dieser Sitzung</h2>
+    <div class="table-wrap"><table><thead><tr><th>Request-ID</th><th>Kontext</th><th>Cache-Tokens</th><th>Erster Text ohne Cache</th><th>Erster Text mit Cache</th></tr></thead><tbody id="runs"></tbody></table></div>
+    <button id="export" type="button">Messdaten als JSON</button>
+  </section>
+</main>
+</body>
+</html>
