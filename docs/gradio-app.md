@@ -11,7 +11,7 @@ Im WSL-Terminal aus dem Repo-Hauptordner:
 ```bash
 # Einmalig: Abhängigkeiten der Gradio-App (eigene Umgebung, Gradio 6.22.0)
 cd gradio_app
-uv sync
+uv sync --locked
 cd ..
 
 # Backends und Gateway wie bisher starten
@@ -23,6 +23,10 @@ cd ..
 ```
 
 Lokal öffnen: <http://127.0.0.1:7860>.
+
+Nach einem Update Gateway und Gradio neu starten, damit der Gateway die
+Strata-Workshop-Referenz und den festen Lernzettel-Prompt kennt. Die Modelle
+und Worker verwenden weiter die bestehenden Startabläufe.
 
 Der Gradio-Start prüft nur den Gateway. Wenn TriAttention noch nicht läuft,
 bleiben Aufzeichnungen und Strata bedienbar; die Live-Aktion meldet den Fehler.
@@ -52,9 +56,9 @@ braucht es dieselben GPU-Backends, wenn Live-Läufe funktionieren sollen.
 
 - Ein gemeinsamer Gradio-Ausführungsplatz für Live-Läufe. Ein zweiter Live-Lauf
   wartet; Aufzeichnungen und Worker-Status bleiben lesbar.
-- **Stoppen** trennt den Gradio-Messstrom. Der Lauf kann im Gateway/Worker bis
-  zum nächsten Messpunkt weiterlaufen; die Warteschlange bleibt auf einen
-  Live-Platz begrenzt.
+- Optionale TriAttention- und Strata-Live-Läufe stehen nach der Übung. Für den
+  Workshop zuerst die Aufzeichnungen verwenden. Die WAV-Aufzeichnung kann
+  während Live-Läufen geöffnet werden; [Aufnahme und Freigabe](../gradio_app/README.md).
 - OmniVoice und TriAttention teilen sich GPU 0. Vor einem Sprachblock
   `./scripts/stop-triattention-wsl.sh` ausführen und OmniVoice über
   `./scripts/start-lab-wsl.sh` starten lassen.
@@ -65,6 +69,21 @@ braucht es dieselben GPU-Backends, wenn Live-Läufe funktionieren sollen.
 
 ```bash
 cd gradio_app
-uv sync --extra dev
-uv run pytest
+uv sync --locked --extra dev
+uv run --locked pytest
 ```
+
+Host-Abnahme: Die lange und kurze KV-Messung am Ziel-Gateway öffnen und
+Abbrüche anhand der Manifeste prüfen. Für ein belegtes **GPU-only-OOM →
+Strata antwortet** müssen GGUF-Revision, Prompt, Kontextlimit und Hardware
+übereinstimmen, und der tatsächlich protokollierte Fehler muss ein
+Speicherfehler sein. Die dokumentierte bisherige GPU-only-Probe kann antworten;
+sie ist keine OOM-Aufzeichnung. Beim Hörvergleich Sopro in beiden Modi mit
+der festen Ansage messen, einen Worker testweise nicht starten und den
+Share-Link auf einem zweiten Gerät öffnen.
+
+Lokal geprüft: Gateway- und Gradio-Tests sowie Chromium mit 1366 × 768 und
+390 × 844 gegen Test-Backends. Geprüft wurden der Aufgabenwechsel mit neuer
+KV-Kurve, parallele Live-Anfragen mit einem gemeinsamen Slot, der Zugriff
+auf eine Audio-Aufzeichnung während eines Live-Laufs und die WAV-Wiedergabe
+mit nicht erreichbarem OmniVoice-Worker. Das ersetzt keine Host-Messung.

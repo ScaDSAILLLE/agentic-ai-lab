@@ -1,405 +1,169 @@
-"""TriAttention tab: prediction, prepared comparison, live run, transfer."""
+"""Compare a growing KV cache with a budgeted cache."""
 
 from __future__ import annotations
 
-import contextlib
-from collections.abc import Iterator
+import re
 
 import gradio as gr
 
-from modules.feedback import kv_apply, kv_prediction
-from modules.gateway import GatewayError, JobStopped
-from modules.presentation import (
-    KV_COLUMNS,
-    date_label,
-    kv_answer_text,
-    kv_plot,
-    kv_reading,
-    kv_rows,
-    kv_source,
-    select_run,
-)
+from gradio_ui.station import LIVE_EVENT, READ_EVENT, context, intro, primary, table, table_update
+from modules.comparisons import KV_HEADERS, kv_plot, kv_summary, measured, provenance
+from modules.gateway import GatewayError
+from modules.presentation import kv_result_set, status_label, task_for
 from modules.runs import run_kv
 from modules.service import GATEWAY, JOBS, session_key
 
-TASK_CHOICES = [
-    ("AIME25 · kurze Kontrolle", "aime25-01"),
-    ("AIME25 · lange Generierung", "aime25-11"),
-]
-PREDICTION_CHOICES = [
-    ("Lange Aufgabe: Dort greift das Budget zuerst.", "long"),
-    ("Kurze Kontrolle: Dort greift das Budget zuerst.", "short"),
-]
-APPLY_CHOICES = [
-    ("2.048 wählen und die lange Aufgabe mit größerem Ausgabelimit wiederholen.", "2048"),
-    ("Full Attention wählen, weil keine Eviction nötig ist.", "full"),
-    ("Zuerst 3.072 lokal nachmessen.", "3072"),
-    ("Ohne vollständige Antwort noch keine Budgetentscheidung treffen.", "open"),
-]
+LONG = "aime25-11"
+SHORT = "aime25-01"
 PAPER = """
-### Paper-Vergleich
+#### Paper-Übung · Welche Einstellung würdest du lokal testen?
 
-| Konfiguration | AIME25-Trefferquote | Durchsatz |
-|---|---:|---:|
-| TriAttention · 3.072 KV-Tokens | 40,8 % | 2,5× gegenüber Full Attention bei gleicher Trefferquote |
-| TriAttention · 2.048 KV-Tokens | 32,9 % | — |
+| Einstellung (AIME25) | Trefferquote | Durchsatz |
+|---|---:|---|
+| Full Attention | 40,8 % | Referenz |
+| TriAttention · 3.072 KV-Tokens | 40,8 % | 2,5× gegenüber Full Attention |
+| TriAttention · 2.048 KV-Tokens | 32,9 % | – |
 
-Die Paper-Werte sind keine lokale Einzelantwort und keine Messung dieser Workstation.
-Lokal liegen in diesem Paket Full Attention und TriAttention 2.048 vor. Ein lokaler
-3.072-Lauf fehlt; er wird nicht durch eine Paper-Zahl ersetzt.
-
-**Paper-Übung:** Welches Budget würdest du als Erstes lokal prüfen und warum?
-Beginne mit 3.072, wenn du den Übergang zwischen 2.048 und Full Attention eingrenzen
-willst; prüfe danach, ob die Endantwort bei gleicher Aufgabe vollständig bleibt.
+Wähle einen Startpunkt für einen eigenen Test, bei dem die Antwortqualität wichtig bleibt.
+Die Zahlen stammen aus dem Paper von Mao et al.; sie sind keine Messung dieser Workstation.
 """
-
-INTRO = """
-Beim Generieren speichert ein Modell Keys und Values früherer Tokens für spätere
-Attention-Schritte. TriAttention schätzt anhand kalibrierter Query-Statistiken und
-relativer Tokenpositionen, welche Einträge wichtig bleiben, und kann weniger wichtige
-Einträge verwerfen. Am Beispiel von Qwen3-8B prüfen wir, was ein kleineres Budget
-spart und ob die Antwort korrekt bleibt.
-
-[Paper von Mao et al.](https://arxiv.org/abs/2604.04921) · Erklärt die Methode und
-die veröffentlichten AIME25-Werte. [TriAttention-Repository](https://github.com/WeianMao/triattention) ·
-Enthält Implementierung und Ergebnistabellen. [Projektseite](https://weianmao.github.io/tri-attention-project-page/) ·
-Vertiefung der Methode.
-"""
+LOCAL_CHOICES = [("Lange Fälle mit bekannten Endantworten testen", "quality"),
+                 ("Das kleinere Budget nur nach Peak-Belegung auswählen", "peak")]
+PAPER_CHOICES = [("2.048 · das kleinste veröffentlichte Budget zuerst", "2048"),
+                 ("3.072 · den Punkt mit gleicher Paper-Trefferquote zuerst", "3072")]
 
 
-def _empty_plot():
-    return kv_plot(None, "aime25-11")
-
-
-def _status(data: dict | None, run: dict | None) -> str:
-    parts = []
-    if data:
-        live = data.get("live") or {}
-        parts.append(
-            f"**Live:** {live.get('label', 'TriAttention')} · "
-            f"{live.get('detail', 'nicht verfügbar')}"
-        )
-    if run:
-        mode = "Testvorschau" if run.get("kind") == "preview" else "Aufzeichnung"
-        parts.append(
-            f"**{mode}:** {run.get('title', 'Messung')} · "
-            f"{date_label(run.get('created_at'))}"
-        )
-        if run.get("reference_eligible") is False:
-            parts.append(
-                "**Hinweis:** keine vollständige Referenz; mindestens eine Variante "
-                "hat das Ausgabelimit erreicht."
-            )
-    if not parts:
-        parts.append("**Live-Status:** noch nicht geprüft.")
-    return "\n\n".join(parts)
-
-
-def _view(run: dict | None, task_id: str, prediction: str, data: dict | None) -> tuple:
+def _result(run: dict, task: str):
+    rows, observation = kv_summary(run, task)
+    figure = kv_plot(run, task)
     return (
-        _status(data, run),
-        kv_prediction(task_id, prediction, run),
-        kv_rows(run, task_id),
-        kv_plot(run, task_id),
-        kv_reading(run, task_id),
-        kv_answer_text(run, task_id),
-        kv_source(run, data),
+        gr.update(value=figure, visible=figure is not None),
+        table_update(KV_HEADERS, rows),
+        observation + (" Es wurde keine Cache-Zeitreihe geliefert." if rows and figure is None else "")
+        + (" Gepunktete Linie: Cache-Budget einschließlich Prompt." if figure and figure.layout.shapes else ""),
     )
 
 
-def load_prepared(task_id: str, prediction: str):
+def _details(run: dict, task_id: str) -> str:
+    task = task_for(run, task_id) or {}
+    _, results, _ = kv_result_set(run, task_id)
+    lines = [f"**Referenz:** {task.get('reference_answer', '–')}"]
+    for variant, name in (("full", "Full Attention"), ("2048", "TriAttention")):
+        result = results.get(variant) or {}
+        if not result:
+            continue
+        match = re.search(r"Antwort\s*:\s*\$?(-?\d+)", result.get("answer") or "", flags=re.I)
+        lines.append(f"- **{name}:** {match[1] if match else 'keine auswertbare Endantwort'} · {status_label(result.get('status'))}")
+    lines.append("Messaufgabe: AIME25. Das gemeinsame Antwortformat ist `Antwort: <Zahl>`.")
+    lines.append("Das Budget zählt KV-Einträge einschließlich des Prompts. Die Kurven basieren auf Tokenzählung bzw. gemeldeten Kompressionsereignissen; sie sind keine VRAM-Messung.")
+    return "\n\n".join(lines)
+
+
+def load_comparison(task: str, prediction: str):
+    task = task if task in (LONG, SHORT) else LONG
     try:
-        data = GATEWAY.kv_data(task_id)
-    except GatewayError as error:
-        return (
-            f"**Fehler:** {error}",
-            kv_prediction(task_id, prediction, None),
-            [],
-            _empty_plot(),
-            "Keine Messung geladen.",
-            "Keine Messung geladen.",
-            "Gateway nicht erreichbar.",
-        )
-    run = select_run(data)
-    return _view(run, task_id, prediction, data)
+        run = GATEWAY.kv_data(task).get("recording")
+    except GatewayError:
+        run = None
+    if not measured(run) or not kv_result_set(run, task)[1]:
+        return ("Keine lokale Messung für diese Aufgabe · Paper-Übung",
+                gr.update(visible=True), gr.update(visible=True), gr.update(value=PAPER, visible=True),
+                gr.update(value=None, visible=False), table_update(KV_HEADERS, []), "",
+                gr.update(visible=False), "", {"mode": "paper"}, "",
+                gr.update(choices=PAPER_CHOICES, value=None, label="Welches Budget würdest du zuerst lokal testen?"))
+    plot, rows, observation = _result(run, task)
+    expectation = {"long": "nur beim langen Lauf", "both": "bei beiden Läufen", "none": "bei keinem Lauf"}
+    if prediction in expectation:
+        observation = f"Du hast Evictions {expectation[prediction]} erwartet. {observation}"
+    return (provenance(run), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False),
+            plot, rows, observation, gr.update(visible=True), _details(run, task),
+            {"mode": "local", "run": run, "task": task}, "",
+            gr.update(choices=LOCAL_CHOICES, value=None, label="Du willst längere Lernchats unterstützen. Welcher nächste Test hilft bei der Budgetwahl?"))
 
 
-def _partial_run(data: dict, task_id: str) -> dict:
-    return {
-        "kind": "measurement",
-        "origin": "live",
-        "title": "Live-Messung · TriAttention",
-        "created_at": None,
-        "reference_eligible": None,
-        "tasks": data.get("tasks", []),
-        "variants": data.get("variants", []),
-        "results": {task_id: {}},
-        "series": {task_id: {}},
-        "source": data.get("live") or {},
-    }
+def transfer_feedback(state: dict, choice: str) -> str:
+    if not choice or not state:
+        return ""
+    if state["mode"] == "paper":
+        start = "3.072 ist ein guter erster Kandidat." if choice == "3072" else "2.048 spart mehr Einträge, ist für dieses Qualitätsziel aber der riskantere Start."
+        return f"{start} Im Paper erreichen 3.072 dieselben 40,8 % wie Full Attention; 2.048 liegt bei 32,9 %. Prüfe den Kandidaten mit gleich langen Fällen aus deinem Einsatz."
+    _, observed = kv_summary(state["run"], state["task"])
+    check = "Teste lange Fälle mit bekannten Antworten und ausreichend Ausgabelimit." if choice == "quality" else "Cache-Größe allein reicht nicht. Teste lange Fälle mit bekannten Antworten und ausreichend Ausgabelimit."
+    return f"{check} {observed}"
 
 
-def live_run(task_id: str, prediction: str, request: gr.Request) -> Iterator[tuple]:
-    session = session_key(request)
-    job = JOBS.begin(session)
+def live_comparison(request: gr.Request):
+    job = JOBS.begin(session_key(request))
+    partial = {"kind": "measurement", "origin": "live", "variants": [], "results": {LONG: {}}, "series": {LONG: {}}}
     try:
-        try:
-            data = GATEWAY.kv_data(task_id)
-        except GatewayError as error:
-            yield (
-                f"**Fehler:** {error}",
-                kv_prediction(task_id, prediction, None),
-                [],
-                _empty_plot(),
-                "Keine Messung geladen.",
-                "Keine Messung geladen.",
-                "Gateway nicht erreichbar.",
-            )
+        yield "Live-Messung wird vorbereitet …", *_result(partial, LONG)
+        data = GATEWAY.kv_data(LONG)
+        if not (data.get("live") or {}).get("available"):
+            yield "Der TriAttention-Runner ist gerade nicht verfügbar.", gr.skip(), gr.skip(), ""
             return
-        partial = _partial_run(data, task_id)
-        yield (
-            _status(data, None) + "\n\n**Lauf:** wird vorbereitet …",
-            kv_prediction(task_id, prediction, partial),
-            kv_rows(partial, task_id),
-            kv_plot(partial, task_id),
-            "Full Attention und TriAttention werden nacheinander gemessen.",
-            "Noch keine Antwort.",
-            kv_source(None, data),
-        )
-        for event in run_kv(task_id, job):
+        partial["variants"] = data.get("variants", [])
+        for event in run_kv(LONG, job):
             kind = event.get("kind")
-            if kind == "queue":
-                note = event.get("text", "In der Warteschlange.")
-                yield (
-                    _status(data, None) + f"\n\n**Lauf:** {note}",
-                    kv_prediction(task_id, prediction, partial if "partial" in locals() else None),
-                    kv_rows(partial, task_id),
-                    kv_plot(partial, task_id),
-                    "Der Lauf wartet auf den freien Ausführungsplatz.",
-                    "Noch keine Antwort.",
-                    kv_source(None, data),
-                )
-            elif kind in ("started", "status"):
-                note = event.get("text", "Lauf aktiv.")
-                yield (
-                    _status(data, None) + f"\n\n**Lauf:** {note}",
-                    kv_prediction(task_id, prediction, partial if "partial" in locals() else None),
-                    kv_rows(partial, task_id),
-                    kv_plot(partial, task_id),
-                    "Messung läuft.",
-                    "Noch keine Antwort.",
-                    kv_source(None, data),
-                )
-            elif kind == "variant_start":
-                yield (
-                    _status(data, None)
-                    + f"\n\n**Lauf:** {event.get('label', 'Variante')} läuft …",
-                    kv_prediction(task_id, prediction, partial if "partial" in locals() else None),
-                    kv_rows(partial, task_id),
-                    kv_plot(partial, task_id),
-                    "Messung läuft.",
-                    "Noch keine Antwort.",
-                    kv_source(None, data),
-                )
+            if kind in ("queue", "started", "variant_start"):
+                yield "Wartet auf den Gateway …" if kind == "queue" else "Live-Messung läuft …", gr.skip(), gr.skip(), gr.skip()
             elif kind == "variant_result":
                 result = event.get("result") or {}
-                variant_id = event.get("variant_id") or result.get("variant_id")
-                partial["results"][task_id][variant_id] = result
-                partial["series"][task_id][variant_id] = result.get("series") or {}
-                yield (
-                    _status(data, None)
-                    + f"\n\n**Lauf:** {variant_id} abgeschlossen.",
-                    kv_prediction(task_id, prediction, partial if "partial" in locals() else None),
-                    kv_rows(partial, task_id),
-                    kv_plot(partial, task_id),
-                    kv_reading(partial, task_id),
-                    kv_answer_text(partial, task_id),
-                    kv_source(None, data),
-                )
-            elif kind == "run":
-                final = event.get("run") or partial
-                yield _view(final, task_id, prediction, data)
-    except JobStopped:
-        yield (
-            "**Status:** Lauf gestoppt. Der Gateway-Prozess kann bis zum nächsten "
-            "Messpunkt weiterlaufen; die Aufzeichnung bleibt lesbar.",
-            kv_prediction(task_id, prediction, partial if "partial" in locals() else None),
-            [],
-            _empty_plot(),
-            "Der Lauf wurde auf der Client-Seite getrennt.",
-            "Keine neue Antwort.",
-            "Stopp angefordert.",
-        )
-    except GatewayError as error:
-        yield (
-            f"**Fehler:** {error}",
-            kv_prediction(task_id, prediction, partial if "partial" in locals() else None),
-            [],
-            _empty_plot(),
-            "Keine vollständige Messung.",
-            "Keine neue Antwort.",
-            "Der Lauf konnte nicht abgeschlossen werden.",
-        )
+                variant = event.get("variant_id") or result.get("variant_id")
+                if variant:
+                    partial["results"][LONG][variant] = result
+                    partial["series"][LONG][variant] = result.get("series") or {}
+                yield "Zwischenergebnis · weitere Daten folgen …", *_result(partial, LONG)
+            elif kind == "run" and measured(event.get("run")):
+                run = event["run"]
+                yield provenance(run), *_result(run, LONG)
+                return
+        yield "Live-Messung ohne vollständiges Ergebnis beendet.", gr.skip(), gr.skip(), gr.skip()
+    except GatewayError:
+        yield "Live-Messung nicht verfügbar oder unterbrochen. Der Vergleich oben bleibt bedienbar.", gr.skip(), gr.skip(), gr.skip()
     finally:
         JOBS.end(job)
 
 
-def stop_run(request: gr.Request, task_id: str):
-    if JOBS.stop(session_key(request)):
-        return "**Stopp angefordert.** Der aktuelle Gradio-Lauf wird getrennt."
-    return "**Kein aktiver Lauf** in dieser Sitzung."
-
-
-def update_prediction(task_id: str, prediction: str):
-    run = None
-    with contextlib.suppress(GatewayError):
-        run = select_run(GATEWAY.kv_data(task_id))
-    return kv_prediction(task_id, prediction, run)
-
-
-def apply_feedback(choice: str, task_id: str):
-    data = None
-    with contextlib.suppress(GatewayError):
-        data = GATEWAY.kv_data(task_id)
-    run = select_run(data or {})
-    return kv_apply(choice, run, task_id)
-
-
 def build_triattention_tab() -> None:
-    with gr.Tab("TriAttention"):
-        with gr.Column(elem_classes=["lab-question"]):
-            gr.Markdown("### Welches KV-Budget reicht für diese Aufgabe?")
-            gr.Markdown(INTRO, elem_classes=["lab-intro"])
+    with gr.Tab("TriAttention", id="triattention"):
+        state = gr.State({})
+        with gr.Column(elem_classes=["lab-section"]):
+            intro("Was passiert mit dem Cache, wenn der Lernchat lange nachdenkt?",
+                  "Du lässt dir einen längeren Lösungsweg erklären. Je mehr Tokens das Modell verarbeitet, desto mehr frühere Zustände kann es für die Aufmerksamkeit zwischenspeichern. Wir vergleichen Qwen3-8B ohne Cache-Budget mit TriAttention bei 2.048 KV-Einträgen.")
+            prediction = gr.Radio([("Nur beim langen Lauf", "long"), ("Bei beiden Läufen", "both"),
+                                   ("Bei keinem Lauf", "none")], label="Wann muss TriAttention erstmals Einträge entfernen?", value=None)
+            with gr.Row():
+                start = primary("Läufe vergleichen")
+            status = gr.Markdown("Achte auf den ersten Knick und darauf, ob die Endantwort stimmt.", elem_classes=["lab-note"])
 
-        prediction = gr.Radio(
-            choices=PREDICTION_CHOICES,
-            value="long",
-            label="Vorhersage",
-        )
-        task = gr.Radio(
-            choices=TASK_CHOICES,
-            value="aime25-11",
-            label="Aufgabe",
-        )
-        with gr.Row():
-            load_btn = gr.Button(
-                "Läufe vergleichen", variant="secondary", scale=2
-            )
-            live_btn = gr.Button(
-                "Live-Lauf starten", variant="primary", scale=2
-            )
-            stop_btn = gr.Button("Stoppen", variant="secondary", scale=1)
-        prediction_note = gr.Markdown(
-            value=kv_prediction("aime25-11", "long")
-        )
-        stop_note = gr.Markdown(
-            value="Kein aktiver Lauf.",
-            elem_classes=["lab-note"],
+        with gr.Column(visible=False, elem_classes=["lab-section"], elem_id="kv-results") as result:
+            gr.Markdown("### Cache-Belegung und Endantwort")
+            task = gr.Radio([("Langer Lösungsweg", LONG), ("Kurze Kontrolle", SHORT)], value=LONG, visible=False, label="Messaufgabe")
+            paper = gr.Markdown(visible=False)
+            plot = gr.Plot(visible=False, show_label=False, buttons=[], elem_id="kv-plot")
+            rows = table()
+            observation = gr.Markdown()
+            with gr.Accordion("Endantworten und Messbedingungen", open=False, visible=False) as details:
+                answers = gr.Markdown()
+            decision = gr.Radio(LOCAL_CHOICES, value=None)
+            feedback = gr.Markdown()
+            with gr.Accordion("Optional: langen Lauf live wiederholen", open=False):
+                live = gr.Button("TriAttention live starten", size="sm")
+                live_status = gr.Markdown("Ein Live-Lauf kann mehrere Minuten dauern und auf einen freien Slot warten.", elem_classes=["lab-note"])
+                live_plot = gr.Plot(visible=False, show_label=False, buttons=[])
+                live_rows = table()
+                live_note = gr.Markdown()
+
+        context(
+            "Full Attention behält für frühere Tokens Keys und Values. TriAttention nutzt kalibrierte Query-Statistiken und relative Positionen, um weniger nützliche Einträge zu entfernen. Mao et al. berichten für 3.072 KV-Tokens 40,8 % auf AIME25 und 2,5-fachen Durchsatz bei gleicher Trefferquote wie Full Attention. Eine lokale Einzelaufgabe prüft weder dieselbe Trefferquote noch den allgemeinen Wissenserhalt.",
+            "Cache-Budget und Antwortqualität getrennt prüfen: Messen, wo die Belegung sinkt, und mit vollständigen Referenzantworten kontrollieren, was erhalten bleibt.",
+            "- [Paper von Mao et al.](https://arxiv.org/abs/2604.04921) · Methode, Budgetwahl und AIME25-Ergebnisse.\n"
+            "- [Projektseite](https://weianmao.github.io/tri-attention-project-page/) · Visualisierung der Methode.\n"
+            "- [TriAttention-Repository](https://github.com/WeianMao/triattention) · Implementierung und Reproduktion.",
         )
 
-        gr.Markdown("### Startstatus und Laufzeit")
-        status = gr.Markdown(
-            value="**Startstatus:** noch nicht geladen. Wähle „Läufe vergleichen“ "
-            "oder starte einen Live-Lauf.",
-            elem_classes=["lab-status"],
-        )
-        table = gr.Dataframe(
-            headers=KV_COLUMNS,
-            value=[],
-            datatype="str",
-            type="array",
-            interactive=False,
-            wrap=True,
-            max_height=340,
-            max_chars=110,
-            column_widths=["17%", "8%", "8%", "8%", "9%", "9%", "9%", "12%", "20%"],
-            elem_classes=["lab-result"],
-        )
-        plot = gr.LinePlot(
-            value=_empty_plot(),
-            x="Generierte Tokens",
-            y="KV-Einträge",
-            color="Reihe",
-            title="Gehaltene KV-Einträge über den generierten Tokens",
-            x_title="Generierte Tokens",
-            y_title="Gehaltene KV-Einträge",
-            color_map={
-                "Full Attention": "#0074ac",
-                "TriAttention · 2.048": "#71bd56",
-                "Budget 2.048": "#8b9aa3",
-            },
-            height=310,
-            caption=(
-                "Einheit: KV-Einträge. Budget = Obergrenze einschließlich Prompt. "
-                "Die X-Position der Evictions ist aus dem Scheduler-Schritt abgeleitet; "
-                "exakte Prompt-/Ausgabetokens stehen in der Tabelle. 3.072 ist lokal "
-                "nicht gemessen."
-            ),
-        )
-        gr.Markdown(
-            "Die Kurve zeigt die tatsächlich gehaltenen Einträge; die Tabelle "
-            "bleibt die exakte Quelle. Eine Eviction ist keine Aussage über die "
-            "Antwortqualität.",
-            elem_classes=["lab-note"],
-        )
-        reading = gr.Markdown(
-            value="Lade eine Aufzeichnung oder starte einen Live-Lauf."
-        )
-        with gr.Accordion("Referenzantwort und Endantworten", open=False):
-            answer = gr.Markdown(value="Noch keine Messung geladen.")
-        with gr.Accordion("Quellen, Messbedingungen und Logauszug", open=False):
-            source = gr.Markdown(value="Noch keine Quelle geladen.")
-            gr.Markdown(
-                "Ein separater Log-Stream wird vom Gateway nicht ausgeliefert. "
-                "Die Messquelle und die Zählweise stehen in den Metadaten; "
-                "die Event-Tabelle ist der belegte Eviction-Auszug."
-            )
-        with gr.Accordion("Paper-Vergleich", open=False):
-            gr.Markdown(PAPER)
-
-        gr.Markdown("### Anwenden")
-        gr.Markdown(
-            "Für eine längere Analyse soll die Antwort korrekt bleiben. Welches "
-            "Budget würdest du mit diesen Daten wählen, und welche zweite Aufgabe "
-            "wäre dein nächster Test?"
-        )
-        apply_choice = gr.Radio(choices=APPLY_CHOICES, label="Deine Entscheidung")
-        apply_btn = gr.Button("Entscheidung prüfen", variant="secondary")
-        apply_note = gr.Markdown(value="Wähle eine Entscheidung und prüfe sie.")
-
-        load_btn.click(
-            load_prepared,
-            inputs=[task, prediction],
-            outputs=[status, prediction_note, table, plot, reading, answer, source],
-            queue=False,
-        )
-        live_btn.click(
-            live_run,
-            inputs=[task, prediction],
-            outputs=[status, prediction_note, table, plot, reading, answer, source],
-            concurrency_limit=1,
-        )
-        stop_btn.click(
-            stop_run,
-            inputs=[task],
-            outputs=stop_note,
-            queue=False,
-        )
-        prediction.change(
-            update_prediction,
-            inputs=[task, prediction],
-            outputs=prediction_note,
-            queue=False,
-        )
-        task.change(
-            update_prediction,
-            inputs=[task, prediction],
-            outputs=prediction_note,
-            queue=False,
-        )
-        apply_btn.click(
-            apply_feedback,
-            inputs=[apply_choice, task],
-            outputs=apply_note,
-            queue=False,
-        )
+        gr.on([start.click, task.input], load_comparison, [task, prediction],
+              [status, result, task, paper, plot, rows, observation, details, answers, state, feedback, decision],
+              trigger_mode="always_last", **READ_EVENT)
+        decision.input(transfer_feedback, [state, decision], feedback, **READ_EVENT)
+        live.click(live_comparison, outputs=[live_status, live_plot, live_rows, live_note], **LIVE_EVENT)

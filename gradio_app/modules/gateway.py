@@ -166,7 +166,7 @@ class Gateway:
         return self.get_json(path, timeout=30)
 
     def moe_data(self) -> dict:
-        return self.get_json("/api/moe/data", timeout=30)
+        return self.get_json("/api/moe/data?workshop=1", timeout=30)
 
     def stream(
         self,

@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from backends import StrataBackend, TriAttentionBackend
 from runstore import RunStore, now_iso
 from runtime import Handler, LabError, Lane, get_json, relay
-from workshop_tasks import KV_TASKS, KV_VARIANTS, MOE_TASK, task_by_id
+from workshop_tasks import KV_TASKS, KV_VARIANTS, MOE_STUDY_TASK, MOE_TASK, task_by_id
 
 ROOT = Path(__file__).resolve().parent
 RUNS = Path(os.getenv("LAB_RUNS_ROOT", str(ROOT / "runs"))).resolve()
@@ -99,15 +99,28 @@ def kv_data(task_id=None):
     }
 
 
-def moe_data():
-    return {
+def moe_data(include_reference=False):
+    data = {
         "station": "moe",
         "live": MOE_BACKEND.status(),
         "recording": MOE_STORE.latest_measurement(),
         "preview": MOE_STORE.latest_preview(),
-        "tasks": [MOE_TASK],
+        "tasks": [MOE_TASK, MOE_STUDY_TASK] if include_reference else [MOE_TASK],
         "queue": LANES["moe"].snapshot(),
     }
+    if include_reference:
+        data["reference"] = MOE_STORE.latest_measurement(matches=is_moe_reference)
+    return data
+
+
+def is_moe_reference(run):
+    # Keep a complete A/B package available even after a new standalone run.
+    for result in run["results"].values():
+        rows = result.get("placements", []) if isinstance(result, dict) else []
+        ids = {row.get("placement_id") for row in rows if isinstance(row, dict)}
+        if "gpu-only" in ids and ids.intersection({"strata-gguf", "strata-live"}):
+            return True
+    return False
 
 
 def note(emit, logs, event):
@@ -190,7 +203,8 @@ class LabHandler(Handler):
             self.send_json(kv_data(task_id))
             return
         if route == "/api/moe/data":
-            self.send_json(moe_data())
+            query = parse_qs(urlsplit(self.path).query)
+            self.send_json(moe_data(include_reference=query.get("workshop") == ["1"]))
             return
         if route in {f"/{app}" for app in APPS}:
             self.send_response(308)

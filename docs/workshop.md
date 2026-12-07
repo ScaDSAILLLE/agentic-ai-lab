@@ -8,12 +8,11 @@ Der Performanceblock ist auf 30 Minuten ausgelegt. Eine Person bedient den Versu
 
 | Zeit | Aufgabe | Ergebnis |
 |---|---|---|
-| 0–4 min | Assistenzlauf mit längerer Generierung einordnen. | Erwartung zum Cache-Budget und zur Gewichtsplatzierung. |
-| 4–14 min | Full Attention mit TriAttention vergleichen; eine Gruppe startet live, weitere werten die Aufzeichnung aus. | Eviction-Verlauf mit Messwert und Endantwort begründen. |
-| 14–24 min | GPU-only-Probe auswerten, Strata-Lauf starten, Platzierung lesen. | Erklären, welche Daten wohin passen und was das für die Latenz bedeutet. |
-| 24–30 min | Zwei Gruppen stellen Entscheidung und offene Frage vor. | Ergebnisse auf einen längeren Assistenzlauf übertragen. |
+| 0–10 min | Lernchat: Full Attention mit TriAttention vergleichen; die kurze Kontrolle zum Gegencheck öffnen. | Eine beobachtete Eviction finden und einen Qualitätstest für längere Chats planen. |
+| 10–20 min | Lernzettel auf der 3090: GPU-only und Strata anhand des Startversuchs vergleichen. | Startstatus einordnen und den nächsten Test mit mehr Kontext nennen. |
+| 20–30 min | Bahnhof: dieselbe Sopro-Ansage als Datei und in Blöcken vergleichen; Zahlen/Kürzel probehören. | Ersten Block und Syntheseende unterscheiden, je eine Messgröße für Gespräch und Clip wählen. |
 
-Voice-Block: etwa sechs Minuten pro Gruppe. Ohne eGPU laufen Voice und Text nacheinander. Der Live-Lauf ist auf eine GPU und eine Konfiguration begrenzt; weitere Gruppen nutzen dieselbe Aufzeichnung.
+Je Station: **2 Min. Vorhersage, 4 Min. Messung lesen, 3 Min. übertragen, 1 Min. Kernaussage**. Keine Gruppe muss auf eine freie GPU warten: KV und Strata aus den Aufzeichnungen starten und die feste Bahnhofsdurchsage vorab aufnehmen. Hardware-Zeitfenster für Live-Vertiefung siehe [Gradio-Betrieb](gradio-app.md).
 
 ## KV-Cache · Welche Teile der Generierung bleiben verfügbar?
 
@@ -45,11 +44,11 @@ A und B verwenden dieselbe Unsloth-UD-Q4_K_XL-GGUF; C ist die optionale Balanced
 
 Sopro läuft auf der CPU und kann streamen. OmniVoice läuft auf der GPU und liefert eine Datei. Beide bekommen denselben Text und dieselbe Referenzstimme.
 
-1. Sopro-Streaming und OmniVoice mit identischem Text starten. Ersten Audioblock und geschätzten Wiedergabestart vergleichen.
-2. Sopro im Dateimodus starten. Gesamtzeit und RTF mit demselben Modell vergleichen.
-3. Fertige WAV-Dateien anhören; „14:45 Uhr“, „S3“ und „128 Gigabyte“ prüfen. Für kurze Rückfragen und fertige Durchsagen je eine Betriebsart wählen und begründen.
+1. Vorhersagen, ob Streaming beim ersten Block und bei der fertigen Synthese führt.
+2. Sopro in beiden Modi mit derselben Bahnhofsdurchsage messen. OmniVoice ist ein Zusatzvergleich, wenn der Worker verfügbar ist.
+3. Fertige WAV-Dateien anhören; „18:25 Uhr“ und „S3“ prüfen. Für eine wartende Person und einen fertigen Clip eine passende Messgröße wählen.
 
-Die erste Audio-Nutzlast wird im Browser gemessen; der Wiedergabestart ist geschätzt; Synthesezeit und RTF kommen vom Worker. Warteschlange, Netzwerk, GPU-Konkurrenz und Ausgabelatenz getrennt nennen. [TTS-Anleitung](../apps/tts/README.md)
+Gradio misst den ersten Block am Worker und separat am Adapter. Browser-Empfang und hörbarer Wiedergabestart sind hier nicht gemessen. Synthesezeit und RTF kommen vom Worker; der Player liefert fertige WAVs. [TTS-Anleitung für die bisherige Weboberfläche](../apps/tts/README.md)
 
 ## Umsetzung
 

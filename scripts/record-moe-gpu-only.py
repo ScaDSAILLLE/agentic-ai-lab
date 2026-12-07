@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import re
 import time
 import urllib.request
 from pathlib import Path
@@ -10,7 +11,7 @@ from sys import path
 
 ROOT = Path(__file__).resolve().parents[1]
 path.insert(0, str(ROOT))
-from workshop_tasks import MOE_TASK
+from workshop_tasks import MOE_TASK, task_by_id
 
 
 def stream(url, model, model_label, task, timeout):
@@ -90,6 +91,27 @@ def stream(url, model, model_label, task, timeout):
     }
 
 
+def gpu_start_failure(log, task, model, backend, context):
+    # A connection failure or a generic timeout does not establish GPU OOM.
+    if not any(
+        re.search(r"cuda|gpu|vram|cublas", line, re.I)
+        and re.search(r"out of memory|cudaerrormemoryallocation|CUBLAS_STATUS_ALLOC_FAILED", line, re.I)
+        for line in log.splitlines()
+    ):
+        raise ValueError("Das Startlog belegt keinen GPU-Speicherfehler.")
+    return {
+        "task_id": task["id"],
+        "placement_id": "gpu-only",
+        "model": model,
+        "backend": backend,
+        "context": context,
+        "status": "oom",
+        "error_phase": "startup",
+        "metrics_source": "Startlog der GPU-only-Probe",
+        "measured_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8083")
@@ -98,11 +120,22 @@ def main():
     parser.add_argument("--task", default=MOE_TASK["id"])
     parser.add_argument("--out", default="/tmp/moe-gpu-only.json")
     parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument("--gpu-oom-log", type=Path, help="Startlog eines fehlgeschlagenen, separat ausgeführten GPU-only-Versuchs")
+    parser.add_argument("--backend", default="llama.cpp b13032 · CUDA 12.8")
+    parser.add_argument("--context", type=int, default=8192)
     args = parser.parse_args()
-    task = MOE_TASK if args.task == MOE_TASK["id"] else None
+    task = task_by_id("moe", args.task)
     if task is None:
         raise SystemExit(f"unknown task: {args.task}")
-    result = stream(args.url, args.model, args.model_label, task, args.timeout)
+    if args.gpu_oom_log:
+        try:
+            result = gpu_start_failure(args.gpu_oom_log.read_text(encoding="utf-8", errors="replace"),
+                                       task, args.model_label, args.backend, args.context)
+        except (OSError, ValueError) as exc:
+            parser.exit(1, f"GPU-only-Aufzeichnung nicht erstellt: {exc}\n")
+    else:
+        result = stream(args.url, args.model, args.model_label, task, args.timeout)
+        result.update(backend=args.backend, context=args.context)
     Path(args.out).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({key: result[key] for key in ("status", "ttft_ms", "decode_tps", "answer_tokens")}, ensure_ascii=False))
 

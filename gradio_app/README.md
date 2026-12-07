@@ -1,106 +1,40 @@
 # Agentic AI Performance Lab · Gradio
 
-Dünne, portable Gradio-Oberfläche für die drei getesteten Stationen. Die
-Gradio-App startet **keine Modelle, Worker oder den Gateway**. Sie liest den
-vorhandenen Gateway unter `LAB_GATEWAY_URL` und verwendet ausschließlich die
-dokumentierten Aufgaben- und Profil-IDs.
+Drei Zehn-Minuten-Übungen: Cache-Budget im Lernchat, Modellplatzierung auf einer RTX 3090 und eine Sprachantwort auf dem Weg zum Bahnhof.
 
 ## Start
 
+Aus `gradio_app/` mit den bestehenden Backends und dem Gateway auf der Workshop-Workstation:
+
 ```bash
-cd gradio_app
-uv sync
+uv sync --locked
 uv run app.py
+uv run app.py --share  # alternativ: temporärer Workshop-Link
 ```
 
-Lokal: <http://127.0.0.1:7860>.
+Lokal: <http://127.0.0.1:7860>. Die getrennte Umgebung nutzt **Gradio 6.22.0**. Die App startet keine Backends. `LAB_GATEWAY_URL` (Standard `http://127.0.0.1:8000`), optionalen Bearer-Token und `LAB_GRADIO_AUTH` für den Share-Zugang in `.env.example` nachschlagen. Für Windows/WSL und die Host-Abnahme siehe [Betriebsanleitung](../docs/gradio-app.md).
 
-Für einen Workshop-Link:
+## Messungen und Fallbacks
 
-```bash
-uv run app.py --share
-```
-
-Der Share-Link wird von Gradio erzeugt. Gateway, Runner und Worker bleiben
-lokal. Optionaler Zugangsschutz:
-
-```bash
-LAB_GRADIO_AUTH='workshop:geheim' uv run app.py --share
-```
-
-Weitere Schalter und Standardwerte stehen in `.env.example`. Die geprüfte
-Gradio-Version ist **6.22.0** (siehe `uv.lock`).
-
-## Bedienlogik
-
-Jede Station hat:
-
-- eine Vorhersage,
-- eine vorbereitete Messung zum Laden,
-- einen Live-Lauf,
-- **Stoppen** für den aktuellen Gradio-Lauf,
-- Ergebnis, Auswertung und eine Transferfrage.
-
-Die Live-Läufe laufen über eine Gradio-Warteschlange mit einem Ausführungsplatz.
-Ein zweiter Live-Lauf wartet, bis der erste beendet ist. Vorbereitete
-Aufzeichnungen und Worker-Status lassen sich auch während eines laufenden Jobs
-laden. Das ist die didaktische Rechenfenster-Regel für die zwei GPUs.
-
-**Stoppen** trennt den aktuellen Gradio-Messstrom. Der Gateway- oder Worker-Lauf
-kann bis zum nächsten Messpunkt im Hintergrund weiterlaufen; deshalb bleibt die
-Warteschlange auf einen Live-Platz begrenzt. Ein harter Abbruch auf GPU-Ebene
-ist noch nicht Teil dieser ersten Fassung.
-
-## Anbindung
-
-| UI | Gateway-Route | Feste Eingabe |
+| Station | Anbindung | Wenn Daten fehlen |
 |---|---|---|
-| TriAttention | `GET /api/kv/data?task_id=...` | `aime25-01`, `aime25-11` |
-| TriAttention live | `POST /api/kv` | `{task_id}` |
-| Strata | `GET /api/moe/data` | `assistant-brief` |
-| Strata live | `POST /api/moe` | `{task_id}` |
-| Sprachausgabe | `GET /api/status` | feste Presets |
-| Sprachausgabe live | `POST /api/tts/{sopro,omnivoice}` | Text max. 500 Zeichen |
+| TriAttention | `GET /api/kv/data?task_id=…`, optional `POST /api/kv` · `aime25-11` und `aime25-01` | Paper-Übung ohne Hardwarekurve. Lokaler Qualitätsnachweis nur mit vollständigen Referenzantworten. |
+| Strata | `GET /api/moe/data?workshop=1` bevorzugt die A/B-Aufzeichnung, optional `POST /api/moe` · `study-notes` | Zeigt vorhandene Einzelmessung oder fehlende Referenz. OOM setzt einen entsprechend aufgezeichneten Fehler voraus. |
+| Sprachausgabe | `GET /api/status`, `POST /api/tts/{sopro,omnivoice}` · fester Bahnhofstext | Bei einem ausgefallenen Worker läuft der andere weiter. Ein vorbereitetes Hörbeispiel bleibt unabhängig von der Live-Warteschlange verfügbar. |
 
-Die `task_id`-Abfrage bei `/api/kv/data` ist eine additive Erweiterung des
-getesteten Gateways. Ohne Abfrage bleibt die bisherige Route unverändert und
-liefert die neueste Messung.
+Für eine freigegebene Sprachaufzeichnung den laufenden Gateway mit beiden Sopro-Modi messen. OmniVoice wird aufgenommen, wenn verfügbar:
 
-## Datenstand dieser Workstation
+```bash
+uv run app.py --record-speech runtime_data/speech-workshop
+```
 
-- TriAttention: reale Aufzeichnungen für die lange Aufgabe (Full Attention und
-  2.048, 50 Evictions) und die kurze Kontrolle (Full Attention und 2.048, keine
-  Eviction). Beide sind wegen des Ausgabelimits als abgeschnitten markiert.
-- 3.072 ist lokal nicht gemessen. Die 40,8 % / 2,5× sind ausschließlich
-  Paper-Werte und stehen in der Paper-Übung.
-- Strata: A/B-Aufzeichnung mit GPU-only-Referenz und Strata-Platzierung.
-- Sprachausgabe: Sopro ist auf der CPU verfügbar, OmniVoice auf GPU 0 ist für
-  den TriAttention-Block pausiert. Die UI zeigt den ausgefallenen Worker als
-  Fehlerzeile; Sopro bleibt einzeln bedienbar.
-
-## Sprachausgabe
-
-Die erste Fassung gibt fertige WAV-Dateien aus und kennzeichnet das ausdrücklich.
-Der erste Block wird am Worker gemessen, nicht am Browser. Browser-Empfang und
-hörbarer Wiedergabestart sind nicht live gemessen; Gradio puffert den Transport.
-Ein späterer Streaming-Ausbau kann den Worker-PCM-Strom direkt an
-`gr.Audio(streaming=True)` anbinden.
+Danach Audios und Messwerte anhören/prüfen und `LAB_GRADIO_SPEECH_RECORDING=runtime_data/speech-workshop` in `.env` setzen. Der Ordner muss beim Aufzeichnen neu sein. Die App zeigt für diese freigegebene Aufnahme einen eigenen Button und bietet sie bei einem vollständigen Worker-Ausfall auch als Fallback an. Browser-Rezeption und Wiedergabestart werden nicht gemessen; alle Player geben fertige WAVs aus.
 
 ## Tests
 
 ```bash
-cd gradio_app
-uv sync --extra dev
-uv run pytest
+uv sync --locked --extra dev
+uv run --locked pytest
 ```
 
-Geprüft: Gradio 6.22.0, Formatter, Tabellen-/Plot-Aufbau, Worker-Fehlerzeilen,
-lokaler Start, Share-Link-Erzeugung und die echten Gateway-Aufrufe für die
-vorhandenen Daten. Ein zweites physisches Gerät für den Share-Link muss vor dem
-Workshop separat geprüft werden.
-
-## Alte Oberfläche
-
-Der bisherige Lab-Server unter <http://127.0.0.1:8000/> bleibt unverändert
-nutzbar. Die Gradio-App ist eine zusätzliche Oberfläche, kein Ersatz für die
-bestehenden Startskripte.
+Gateway-Regression aus dem Repo-Hauptordner: `python3 -m unittest discover -s tests`. Mocks prüfen Datenfluss und Anzeige, die Messwerte für den Workshop werden auf der Hardware bestätigt.

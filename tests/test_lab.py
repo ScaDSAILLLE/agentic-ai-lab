@@ -1,4 +1,7 @@
 import json
+import os
+import runpy
+import sys
 import threading
 import unittest
 import urllib.error
@@ -6,11 +9,13 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import server
 from backends import StrataBackend, TriAttentionBackend
 from runstore import RunStore
 from runtime import Lane
+from workshop_tasks import MOE_TASK
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -177,6 +182,40 @@ class StoreTests(unittest.TestCase):
         self.assertFalse(preview["reference_eligible"])
         self.assertIn("aime25-11", preview["results"])
 
+    def test_gpu_oom_recording_requires_evidence_and_has_no_timing(self):
+        classify = runpy.run_path(str(ROOT / "scripts" / "record-moe-gpu-only.py"))["gpu_start_failure"]
+        for log in ("health check timed out", "invalid GGUF format", "host malloc: out of memory"):
+            with self.assertRaises(ValueError):
+                classify(log, MOE_TASK, "GGUF", "llama.cpp", 8192)
+        outcome = classify("ggml_backend_cuda: CUDA error: out of memory", MOE_TASK, "GGUF", "llama.cpp", 8192)
+        self.assertEqual(outcome["status"], "oom")
+        self.assertEqual(outcome["error_phase"], "startup")
+        self.assertNotIn("decode_tps", outcome)
+
+    def test_composed_gpu_oom_and_strata_pair_keeps_unmeasured_fields_empty(self):
+        recorder = ROOT / "scripts" / "record-moe-gpu-only.py"
+        composer = ROOT / "scripts" / "compose-moe-reference.py"
+        classify = runpy.run_path(str(recorder))["gpu_start_failure"]
+        with TemporaryDirectory() as work:
+            store = RunStore(Path(work) / "moe")
+            model = "Qwen4-35B-A3B UD-Q4_K_XL"
+            a = classify("CUDA error: out of memory", MOE_TASK, model, "llama.cpp", 8192)
+            failure = Path(work) / "gpu-oom.json"
+            failure.write_text(json.dumps(a), encoding="utf-8")
+            b = {"placement_id": "strata-live", "status": "complete", "model": model, "ttft_ms": 450}
+            store.save({"run_id": "strata-live", "kind": "measurement", "source": {"context": "8192"}},
+                       {MOE_TASK["id"]: {"placements": [b]}})
+            with patch.dict(os.environ, {"LAB_RUNS_ROOT": work}), patch.object(
+                sys, "argv", [str(composer), "--a", str(failure), "--b-run", "strata-live"]
+            ):
+                runpy.run_path(str(composer), run_name="__main__")
+            pair = store.latest_measurement(matches=server.is_moe_reference)
+            first, second = pair["results"][MOE_TASK["id"]]["placements"]
+            self.assertEqual((first["status"], second["status"]), ("oom", "complete"))
+            self.assertNotIn("gpu_vram_mib", first)
+            self.assertNotIn("host_ram_mib", second)
+            self.assertEqual(second["ttft_ms"], 450)
+
 
 class ApiTests(unittest.TestCase):
     @classmethod
@@ -245,6 +284,20 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(run["kind"], "measurement")
         self.assertEqual(placement["status"], "complete")
         self.assertIsNotNone(server.MOE_STORE.latest_measurement())
+
+    def test_workshop_moe_reference_survives_new_study_run(self):
+        server.MOE_STORE.save({
+            "run_id": "workshop-ab", "kind": "measurement", "created_at": "2000-01-01",
+            "tasks": [MOE_TASK],
+        }, {MOE_TASK["id"]: {"placements": [{"placement_id": "gpu-only", "status": "oom"},
+                                               {"placement_id": "strata-gguf", "status": "complete"}]}})
+        events = post_events(self.base + "/api/moe", {"task_id": "study-notes"})
+        new_run = next(event["run"] for event in events if event["kind"] == "run")
+        self.assertIn("study-notes", new_run["results"])
+        workshop = get_json(self.base + "/api/moe/data?workshop=1")
+        self.assertEqual(workshop["reference"]["id"], "workshop-ab")
+        self.assertEqual(workshop["recording"]["id"], new_run["id"])
+        self.assertNotIn("reference", get_json(self.base + "/api/moe/data"))
 
     def test_unavailable_backend_returns_503(self):
         previous = server.KV_BACKEND

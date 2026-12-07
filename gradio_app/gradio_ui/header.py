@@ -19,6 +19,10 @@ _HEADER_STYLE = """
     height: 46px;
     width: auto;
 }
+#scads-header-text {
+    flex: 1;
+    min-width: 0;
+}
 #scads-header-text h1 {
     margin: 0;
     color: #004b6f;
@@ -32,8 +36,9 @@ _HEADER_STYLE = """
 }
 @media (max-width: 640px) {
     #scads-header {
-        align-items: flex-start;
-        gap: 0.7rem;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 0.5rem 0.8rem;
     }
     #scads-logo {
         height: 38px;
@@ -41,7 +46,11 @@ _HEADER_STYLE = """
     #scads-header-text h1 {
         font-size: 1.55rem;
     }
+    #scads-header-text {
+        display: contents;
+    }
     #scads-header-text p {
+        grid-column: 1 / -1;
         font-size: 0.9rem;
     }
 }

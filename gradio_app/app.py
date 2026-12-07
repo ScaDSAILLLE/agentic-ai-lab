@@ -24,6 +24,8 @@ from gradio_ui.header import render_global_header
 from gradio_ui.strata_tab import build_strata_tab
 from gradio_ui.triattention_tab import build_triattention_tab
 from gradio_ui.tts_tab import build_tts_tab
+from modules.gateway import GatewayError
+from modules.speech import capture_recording
 
 
 def build_demo() -> gr.Blocks:
@@ -31,11 +33,12 @@ def build_demo() -> gr.Blocks:
         title="Agentic AI Performance Lab",
         fill_height=False,
     ) as demo:
-        render_global_header()
-        with gr.Tabs():
-            build_triattention_tab()
-            build_strata_tab()
-            build_tts_tab()
+        with gr.Column(elem_id="lab-workspace"):
+            render_global_header()
+            with gr.Tabs(selected="triattention"):
+                build_triattention_tab()
+                build_strata_tab()
+                build_tts_tab()
     return demo
 
 
@@ -60,7 +63,16 @@ def main() -> None:
         default=config.GRADIO_SERVER_PORT,
         help="Port, Standard 7860.",
     )
+    parser.add_argument("--record-speech", type=Path, metavar="NEUER_ORDNER",
+                        help="Die feste Workshop-Ansage als lokale Aufzeichnung speichern.")
     args = parser.parse_args()
+    if args.record_speech:
+        try:
+            capture_recording(args.record_speech)
+        except (GatewayError, OSError) as exc:
+            parser.exit(1, f"Aufzeichnung fehlgeschlagen: {exc}\n")
+        print(f"Aufzeichnung gespeichert: {args.record_speech}")
+        return
 
     demo.queue(
         default_concurrency_limit=1,
@@ -77,7 +89,7 @@ def main() -> None:
         allowed_paths=[str(config.AUDIO_DIR)],
         favicon_path=str(config.LOGO_PATH),
         footer_links=[],
-        show_error=True,
+        show_error=False,
     )
 
 

@@ -65,19 +65,21 @@ class RunStore:
                 continue
         return None
 
-    def latest_measurement(self, task_id=None):
-        if not task_id:
+    def latest_measurement(self, task_id=None, *, matches=None):
+        if not task_id and matches is None:
             return self.latest(kind="measurement")
         for _created, folder, manifest in self._candidates(self.root):
             if manifest.get("kind") != "measurement":
                 continue
             tasks = manifest.get("tasks") if isinstance(manifest.get("tasks"), list) else []
-            if not any(str(task.get("id")) == str(task_id) for task in tasks if isinstance(task, dict)):
+            if task_id and not any(str(task.get("id")) == str(task_id) for task in tasks if isinstance(task, dict)):
                 continue
             try:
-                return self.load(folder)
+                run = self.load(folder)
             except (OSError, ValueError, LabError):
                 continue
+            if matches is None or matches(run):
+                return run
         return None
 
     def latest_preview(self):

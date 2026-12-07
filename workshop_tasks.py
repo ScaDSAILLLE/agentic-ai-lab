@@ -85,9 +85,24 @@ MOE_TASK = {
     "evaluation": "qualitative",
 }
 
+MOE_STUDY_TASK = {
+    "id": "study-notes",
+    "label": "Lernzettel aus eigenen Notizen",
+    "prompt": (
+        "Ich lerne für eine Statistik-Klausur. Meine Notizen: Der Median teilt die "
+        "sortierten Werte in zwei Hälften. Der Mittelwert kann durch einzelne große "
+        "Werte stark steigen. Beispiel aus meiner WG: Die Monatsmieten liegen bei "
+        "380, 400, 420, 450 und 950 Euro. Erstelle daraus einen kompakten Lernzettel "
+        "mit Definitionen, beiden berechneten Werten und einer kurzen Übungsfrage."
+    ),
+    "reference": "Median: 420 Euro; Mittelwert: 520 Euro; der hohe Wert zieht den Mittelwert nach oben.",
+    "max_output_tokens": 1024,
+    "evaluation": "qualitative",
+}
+
 
 def task_by_id(station, task_id):
-    tasks = KV_TASKS if station == "kv" else (MOE_TASK,)
+    tasks = KV_TASKS if station == "kv" else (MOE_TASK, MOE_STUDY_TASK)
     return next((task for task in tasks if task["id"] == task_id), None)
 
 

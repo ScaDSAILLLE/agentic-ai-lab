@@ -96,3 +96,23 @@ Die Messung ist ein echter GPU-Lauf: Der Server belegt fast die ganze 3090; die 
 ```
 
 A und B verwenden dieselbe GGUF, denselben Prompt, 8192 Kontext und einen Slot. C ist die optionale Balanced-Demo mit anderer Quantisierung.
+
+### Wenn die GPU-only-Probe tatsächlich mit OOM scheitert
+
+Den Referenzversuch mit freier Karte ausführen. Die Logzeile muss einen
+GPU-Speicherfehler bestätigen. Für den neuen Lernzettel-Versuch auf derselben
+GGUF danach in Gradio „Lernzettel live erzeugen“ ausführen und die Run-ID von B
+aus `runs/moe/` übernehmen. Auf dem Host exakt dieselbe GGUF-Revision, dasselbe
+Kontextlimit und die jeweils belegte Karte prüfen. Dann A und B aufnehmen:
+
+```bash
+python3 scripts/record-moe-gpu-only.py --task study-notes --context 8192 \
+  --gpu-oom-log logs/moe-reference.log --out /tmp/moe-gpu-only.json
+python3 scripts/compose-moe-reference.py --task study-notes \
+  --a /tmp/moe-gpu-only.json --b-run <B-run-id>
+```
+
+`--context` muss dem getesteten Limit entsprechen. Der Composer übernimmt nur
+vorhandene Messwerte; fehlende GPU-/Host-Speichermessungen bleiben leer. Ein
+Timeout oder inkompatibler Loader ist kein GPU-Speicherfehler. Wenn A antwortet,
+den erfolgreichen Lauf mit `--task study-notes` ohne `--gpu-oom-log` aufzeichnen.

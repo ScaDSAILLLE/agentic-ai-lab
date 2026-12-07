@@ -27,7 +27,7 @@ def run_kv(task_id: str, job: Job) -> Iterator[dict]:
 
 
 def run_moe(task_id: str, job: Job) -> Iterator[dict]:
-    if task_id != "assistant-brief":
+    if task_id != "study-notes":
         raise GatewayError("Unbekannte Strata-Testanfrage.")
     yield from GATEWAY.stream("/api/moe", {"task_id": task_id}, job, MOE_TIMEOUT)
 
