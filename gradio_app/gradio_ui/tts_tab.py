@@ -30,7 +30,10 @@ def generate(engine: str, text: str, request: gr.Request):
     try:
         yield f"{name} wird geprüft …", gr.update(value=None, visible=False), None
         if not (GATEWAY.status().get(engine) or {}).get("ok"):
-            yield f"{name} ist auf dem Workshop-Rechner gerade nicht verfügbar.", gr.skip(), None
+            message = f"{name} ist auf dem Workshop-Rechner gerade nicht verfügbar."
+            if engine == "omnivoice":
+                message += " Bitte die Workshop-Leitung, den Worker auf dem Host zu starten. Danach hier erneut generieren."
+            yield message, gr.skip(), None
             return
         yield f"{name} erzeugt Audio …", gr.skip(), None
         result = run_tts(text, "stream" if engine == "sopro" else "batch", [engine], job).get(engine) or {}

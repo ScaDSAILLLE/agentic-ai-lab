@@ -7,14 +7,41 @@ cd "$ROOT"
 LAB_HOST=${LAB_HOST:-0.0.0.0}
 LAB_PORT=${LAB_PORT:-8000}
 SOPRO_PY=${SOPRO_PY:-$ROOT/.venv-sopro/bin/python}
-OMNI_PY=${OMNI_PY:-$ROOT/.venv-omni/bin/python}
 PYTHON=${PYTHON:-python3}
 
 mkdir -p logs runs
 
 running() {
-    [[ -f "$1" ]] && kill -0 "$(cat "$1")" 2>/dev/null
+    local pid
+    [[ -s "$1" ]] || return 1
+    pid=$(<"$1")
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null &&
+        [[ $(ps -p "$pid" -o stat=) != Z* ]]
 }
+
+case "${1:-}" in
+    "") ;;
+    --restart-gateway)
+        if running logs/gateway.pid; then
+            gateway_pid=$(<logs/gateway.pid)
+            if [[ ! $(ps -p "$gateway_pid" -o args=) =~ [[:space:]]server\.py[[:space:]] ]]; then
+                echo "Die Gateway-PID gehört nicht zu server.py. PID-Datei und Port prüfen." >&2
+                exit 1
+            fi
+            kill "$gateway_pid"
+            for _ in $(seq 1 20); do
+                running logs/gateway.pid || break
+                sleep .25
+            done
+            if running logs/gateway.pid; then
+                echo "Der alte Gateway-Prozess wurde noch nicht beendet." >&2
+                exit 1
+            fi
+        fi
+        rm -f logs/gateway.pid
+        ;;
+    *) echo "Aufruf: bash scripts/start-lab-wsl.sh [--restart-gateway]" >&2; exit 2 ;;
+esac
 
 LAB_KV_RUNNER_URL=${LAB_KV_RUNNER_URL:-http://127.0.0.1:8093}
 LAB_KV_EXPECTED=${LAB_KV_EXPECTED:-qwen3}
@@ -31,29 +58,18 @@ LAB_MOE_PLACEMENT=${LAB_MOE_PLACEMENT:-Strata UD-Q4_K_XL · RTX 3090 · 8192 Kon
 LAB_MOE_ENGINE=${LAB_MOE_ENGINE:-strata-q4-lite 0.1.75.1 · GGUF}
 LAB_MOE_HARDWARE=${LAB_MOE_HARDWARE:-RTX 3090 24 GB · WSL2 · CUDA 13}
 LAB_MOE_CONTEXT=${LAB_MOE_CONTEXT:-8192}
-if [[ -z "${LAB_MOE_URL:-}" ]]; then
-    echo "Hinweis: LAB_MOE_URL ist nicht gesetzt; die Strata-Station bleibt auf Aufzeichnung/Vorschau." >&2
-fi
 
-if [[ -f logs/kv.pid ]] && running logs/kv.pid; then
-    echo "Hinweis: TriAttention-Runner läuft noch. Vor einem KV-Live-Lauf OmniVoice wieder pausieren." >&2
-fi
-
-if ! running logs/sopro.pid && [[ -x "$SOPRO_PY" ]]; then
+if [[ "${1:-}" != "--restart-gateway" ]] && ! running logs/sopro.pid && [[ -x "$SOPRO_PY" ]]; then
     setsid nohup "$SOPRO_PY" apps/tts/worker.py sopro --port 8091 --threads 4 \
-        --voice voice/reference.wav \
-        > logs/sopro.log 2>&1 < /dev/null &
+        --voice voice/reference.wav > logs/sopro.log 2>&1 < /dev/null &
     echo $! > logs/sopro.pid
     echo "Sopro gestartet (CPU, Port 8091)"
 fi
 
-if [[ "${LAB_OMNI_DISABLED:-0}" != "1" ]] && ! running logs/omnivoice.pid && [[ -x "$OMNI_PY" ]]; then
-    setsid env USE_HUB_KERNELS=NO CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="${OMNI_GPU:-0}" \
-        nohup "$OMNI_PY" apps/tts/worker.py omnivoice --port 8092 \
-        --voice voice/reference.wav --transcript voice/reference.txt \
-        > logs/omnivoice.log 2>&1 < /dev/null &
-    echo $! > logs/omnivoice.pid
-    echo "OmniVoice gestartet (CUDA-Gerät ${OMNI_GPU:-0}, Port 8092)"
+if [[ "${1:-}" != "--restart-gateway" && "${LAB_OMNI_DISABLED:-0}" != "1" ]]; then
+    if ! LAB_KV_RUNNER_URL="$LAB_KV_RUNNER_URL" bash "$ROOT/scripts/start-omnivoice-wsl.sh" --background; then
+        echo "Hinweis: OmniVoice bleibt aus. Gateway und andere Stationen starten weiter." >&2
+    fi
 fi
 
 if ! running logs/gateway.pid; then
@@ -66,19 +82,17 @@ if ! running logs/gateway.pid; then
         nohup "$PYTHON" server.py --host "$LAB_HOST" --port "$LAB_PORT" \
         > logs/gateway.log 2>&1 < /dev/null &
     echo $! > logs/gateway.pid
-    echo "Gateway gestartet auf http://$LAB_HOST:$LAB_PORT/"
+    echo "Gateway startet auf http://$LAB_HOST:$LAB_PORT/"
 fi
 
-echo
-echo "Status:"
 for _ in $(seq 1 20); do
-    if curl -fsS --max-time 2 "http://127.0.0.1:$LAB_PORT/api/status" >/tmp/start-lab-status.json 2>/dev/null; then
-        python3 -m json.tool /tmp/start-lab-status.json || cat /tmp/start-lab-status.json
-        break
+    if status=$(curl -fsS --max-time 6 "http://127.0.0.1:$LAB_PORT/api/status" 2>/dev/null) && running logs/gateway.pid; then
+        python3 -m json.tool <<< "$status"
+        echo "Gateway bereit: http://127.0.0.1:$LAB_PORT/"
+        exit 0
     fi
-    sleep 0.5
+    running logs/gateway.pid || break
+    sleep .5
 done
-echo
-echo "Lokal:  http://127.0.0.1:$LAB_PORT/"
-echo "LAN:    http://$(hostname -I | awk '{print $1}'):$LAB_PORT/ (aus WSL)"
-echo "Strata: scripts/start-strata-wsl.sh · TriAttention: scripts/start-triattention-wsl.sh"
+echo "Gateway nicht bereit. Port prüfen; siehe logs/gateway.log." >&2
+exit 1

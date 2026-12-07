@@ -22,6 +22,11 @@ from config import GATEWAY_TOKEN, GATEWAY_URL
 class GatewayError(RuntimeError):
     """A gateway request failed in a way the participant should see."""
 
+    def __init__(self, message: str, *, status: int | None = None, code: str | None = None):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
 
 class JobStopped(GatewayError):
     """The current Gradio job was stopped by the participant."""
@@ -144,7 +149,7 @@ class Gateway:
             ) as response:
                 value = json.load(response)
         except urllib.error.HTTPError as error:
-            raise GatewayError(self._error_text(error)) from error
+            raise GatewayError(self._error_text(error), status=error.code) from error
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             raise GatewayError(
                 "Gateway nicht erreichbar. Läuft der Lab-Server unter "
@@ -182,11 +187,11 @@ class Gateway:
                 self._request(path, payload, timeout), timeout=timeout
             )
         except urllib.error.HTTPError as error:
-            raise GatewayError(self._error_text(error)) from error
+            raise GatewayError(self._error_text(error), status=error.code) from error
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             raise GatewayError(
                 "Gateway nicht erreichbar. Läuft der Lab-Server unter "
-                f"{self.base_url}?"
+                f"{self.base_url}?", code="gateway_unreachable",
             ) from error
 
         job.add_response(response)
@@ -204,7 +209,7 @@ class Gateway:
                     if not isinstance(event, dict):
                         continue
                     if event.get("kind") == "error":
-                        raise GatewayError(str(event.get("text", "Lauf fehlgeschlagen.")))
+                        raise GatewayError(str(event.get("text", "Lauf fehlgeschlagen.")), code=event.get("code"))
                     yield event
         except JobStopped:
             raise

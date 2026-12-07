@@ -115,8 +115,8 @@ def build_triattention_tab() -> None:
                 live_note = gr.Markdown()
 
         context(
-            "**Das Problem:** Einfach die ältesten Einträge zu löschen, kann wichtige Hinweise entfernen. Auch ein Blick auf die letzten Aufmerksamkeitsschritte reicht nicht immer: Mit der Position ändert sich, wie das Modell frühere Tokens gewichtet.\n\n"
-            "**Die Lösung im Paper:** Mao et al. schätzen, welche Abstände zu früheren Tokens ein Modell typischerweise wichtig findet. Wenn der Cache zu groß wird, bewertet TriAttention die gespeicherten Einträge mit diesem Muster und entfernt niedriger bewertete Einträge. So muss das Modell für jeden neuen Schritt weniger Daten aus dem Speicher lesen. Das kann vor allem bei langen Ausgaben und mehreren Anfragen gleichzeitig helfen.\n\n" + PAPER,
+            "**Warum Trigonometrie?** Das Modell nutzt Drehungen, um die Position eines Tokens zu berücksichtigen. Mao et al. zeigen: Vor diesen Drehungen liegen die Vektoren, mit denen das Modell frühere Tokens sucht und bewertet, oft dicht um typische Mittelpunkte. Aus diesen Mittelpunkten lässt sich mit Sinus und Kosinus abschätzen, welche Abstände das Modell bevorzugt. TriAttention nutzt diese Schätzung, um bei knappem Cache die voraussichtlich weniger wichtigen Einträge zu entfernen.\n\n"
+            "**Was bringt das praktisch?** Ein kleinerer Cache lässt auf derselben GPU mehr Platz für lange Kontexte oder parallele Anfragen. In der Demo der Autoren scheiterte OpenClaw mit einem 32B-Modell auf einer 24-GB-GPU ohne Kompression am Speicherlimit. Mit TriAttention schloss der Agent die Aufgabe ab. Der Mathe-Benchmark zeigt zugleich, warum die Budgetwahl zählt: Bei 3.072 Einträgen blieb die Trefferquote gleich; bei 2.048 sank sie.\n\n" + PAPER,
             "Cache-Budget und Antwortqualität getrennt prüfen: Messen, wo die Belegung sinkt, und mit vollständigen Referenzantworten kontrollieren, was erhalten bleibt.",
             "- [TriAttention-Paper](https://arxiv.org/abs/2604.04921) · Verfahren und Benchmarks.\n"
             "- [Projektseite](https://weianmao.github.io/tri-attention-project-page/) · Visualisierte Ergebnisse.\n"

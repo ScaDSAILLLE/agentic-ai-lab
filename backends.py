@@ -4,6 +4,7 @@ import json
 import os
 import time
 import urllib.request
+from urllib.error import HTTPError
 
 from runtime import LabError, clock, ms
 
@@ -172,6 +173,7 @@ class StrataBackend:
                 "label": label,
                 "state": "waiting",
                 "detail": "LAB_MOE_URL ist nicht gesetzt.",
+                "error_code": "strata_unreachable",
                 "model": self.model,
                 "placement": placement,
             }
@@ -188,27 +190,28 @@ class StrataBackend:
                 "label": label,
                 "state": "waiting",
                 "detail": "Nicht erreichbar: " + _short(error),
+                "error_code": "strata_auth" if isinstance(error, HTTPError) and error.code in (401, 403) else "strata_unreachable",
                 "model": self.model,
                 "placement": placement,
             }
         entries = models.get("data") if isinstance(models, dict) else None
-        model = None
-        if isinstance(entries, list) and entries and isinstance(entries[0], dict):
-            model = entries[0].get("id")
+        ids = [row["id"] for row in entries if isinstance(row, dict) and isinstance(row.get("id"), str)] if isinstance(entries, list) else []
+        matching = [model_id for model_id in ids if any(token in model_id.lower() for token in self.expected)]
+        model = self.model if self.model in matching else next(iter(matching), None)
         available = health.get("loaded", True) is not False
         detail = health.get("detail") or ("Modell geladen." if available else "Modell nicht geladen.")
+        error_code = None if available else "strata_loading"
         if not model:
             available = False
-            detail = "Backend meldet keine Modell-ID."
-        elif not any(token in str(model).lower() for token in self.expected):
-            available = False
-            detail = f"Backend meldet '{model}'; erwartet Strata/Qwen4-35B-A3B."
+            detail = "Backend meldet keine passende Modell-ID; erwartet Strata/Qwen4-35B-A3B."
+            error_code = "strata_model" if ids or error_code is None else error_code
         return {
             "available": available,
             "label": label,
             "state": "live" if available else "waiting",
             "detail": detail,
             "model": model or self.model,
+            "error_code": error_code,
             "placement": placement,
         }
 
@@ -222,7 +225,7 @@ class StrataBackend:
     def run(self, task, emit=None, *, messages=None):
         info = self.status()
         if not info.get("available"):
-            raise LabError("Strata ist nicht erreichbar: " + info.get("detail", "Status unbekannt."), 503)
+            raise LabError(info.get("detail", "Strata ist nicht erreichbar."), 503, info.get("error_code"))
         payload = {
             "model": info.get("model") or self.model,
             "messages": messages if messages is not None else [{"role": "user", "content": task["prompt"]}],
@@ -230,8 +233,9 @@ class StrataBackend:
             "top_p": float(os.getenv("LAB_MOE_TOP_P", "1")),
             "max_tokens": int(task.get("max_output_tokens", 384)),
             "stream": True,
-            "stream_options": {"include_usage": True},
         }
+        if messages is None:
+            payload["stream_options"] = {"include_usage": True}
         if os.getenv("LAB_MOE_REASONING"):
             payload["reasoning_effort"] = os.environ["LAB_MOE_REASONING"]
         started = clock()
@@ -249,21 +253,9 @@ class StrataBackend:
             method="POST",
         )
         with urllib.request.urlopen(request, timeout=self.timeout) as response:
-            for raw in response:
-                line = raw.decode("utf-8", "replace")
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if not data:
-                    continue
-                if data == "[DONE]":
-                    break
-                try:
-                    event = json.loads(data)
-                except json.JSONDecodeError:
-                    continue
+            for event in self._chat_events(response):
                 if event.get("error"):
-                    raise LabError("Strata: " + str(event["error"])[:300])
+                    raise LabError("Strata: " + str(event["error"])[:300], 502, "strata_rejected")
                 if isinstance(event.get("usage"), dict):
                     usage.update(event["usage"])
                 choices = event.get("choices") or []
@@ -272,7 +264,7 @@ class StrataBackend:
                 choice = choices[0]
                 if choice.get("finish_reason"):
                     finish_reason = choice["finish_reason"]
-                delta = choice.get("delta") or {}
+                delta = choice.get("delta") or choice.get("message") or {}
                 content = delta.get("content") or ""
                 reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
                 if content or reasoning:
@@ -287,7 +279,7 @@ class StrataBackend:
                         thought.append(reasoning)
         total = clock() - started
         if first is None:
-            raise LabError("Strata hat keinen Text geliefert.")
+            raise LabError("Strata hat keinen Text geliefert.", 502, "strata_empty")
         completion_tokens = usage.get("completion_tokens")
         if isinstance(completion_tokens, int):
             token_source = "usage"
@@ -303,7 +295,8 @@ class StrataBackend:
         answer = "".join(text).strip()
         if messages is not None:
             if not answer:
-                raise LabError("Das Modell hat keine sichtbare Antwort geliefert.")
+                raise LabError("Das Modell hat keine sichtbare Antwort geliefert.", 502,
+                               "strata_reasoning_only" if thought else "strata_empty")
             return {"status": "truncated" if finish_reason == "length" else "complete",
                     "answer": answer, "decode_tps": decode_tps if token_source == "usage" else None}
         answer = answer or "".join(thought).strip()
@@ -334,6 +327,27 @@ class StrataBackend:
         if emit:
             emit({"kind": "result", "result": result})
         return result
+
+    @staticmethod
+    def _chat_events(response):
+        if response.headers.get_content_type() == "application/json":
+            event = json.load(response)
+            if isinstance(event, dict):
+                yield event
+            return
+        for raw in response:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            try:
+                event = json.loads(data)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(event, dict):
+                yield event
 
     def source(self):
         info = self.status()

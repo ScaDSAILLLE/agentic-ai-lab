@@ -103,6 +103,21 @@ class OldModelMock(StrataMock):
     model = "models/Qwen3-30B-A3B-Q4_K_M.gguf"
 
 
+class StrataJsonChatMock(StrataMock):
+    def do_GET(self):
+        if self.path == "/v1/models":
+            self.json({"data": [{"id": "default"}, {"id": self.model}]})
+        else:
+            super().do_GET()
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if body.get("model") != self.model or "stream_options" in body:
+            self.json({"error": "unsupported request"}, 400)
+            return
+        self.json({"choices": [{"message": {"content": "Hallo!"}, "finish_reason": "stop"}]})
+
+
 def start(handler):
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -300,6 +315,31 @@ class ApiTests(unittest.TestCase):
             post_events(self.base + "/api/moe/chat", {"messages": [{"role": "system", "content": "test"}]})
         self.assertEqual(caught.exception.code, 400)
         caught.exception.close()
+
+    def test_strata_chat_accepts_json_and_selects_qwen4_after_a_generic_alias(self):
+        backend, url = start(StrataJsonChatMock)
+        try:
+            with patch.object(server, "MOE_BACKEND", StrataBackend(url)):
+                events = post_events(self.base + "/api/moe/chat", {
+                    "messages": [{"role": "user", "content": "Hallo"}],
+                })
+            self.assertEqual(events[1], {"kind": "text", "delta": "Hallo!"})
+            self.assertEqual(events[-1]["kind"], "result")
+        finally:
+            backend.shutdown()
+            backend.server_close()
+
+    def test_strata_chat_reports_model_mismatch_as_distinct_error(self):
+        backend, url = start(OldModelMock)
+        try:
+            with patch.object(server, "MOE_BACKEND", StrataBackend(url)):
+                events = post_events(self.base + "/api/moe/chat", {
+                    "messages": [{"role": "user", "content": "Hallo"}],
+                })
+            self.assertEqual(events[-1]["code"], "strata_model")
+        finally:
+            backend.shutdown()
+            backend.server_close()
 
     def test_workshop_moe_reference_survives_new_study_run(self):
         server.MOE_STORE.save({

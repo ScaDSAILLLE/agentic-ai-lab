@@ -6,6 +6,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from backends import StrataBackend, TriAttentionBackend
@@ -255,7 +256,25 @@ class LabHandler(Handler):
                 def action(emit):
                     with LANES["moe"].enter(emit):
                         emit({"kind": "started"})
-                        result = MOE_BACKEND.run({"max_output_tokens": 384}, emit, messages=messages)
+                        try:
+                            result = MOE_BACKEND.run({"max_output_tokens": 384}, emit, messages=messages)
+                        except HTTPError as error:
+                            self.log_error("Strata chat: HTTP %s", error.code)
+                            error.close()
+                            code = "strata_auth" if error.code in (401, 403) else "strata_rejected"
+                            emit({"kind": "error", "code": code, "text": "Strata hat die Anfrage abgelehnt."})
+                            return
+                        except LabError as error:
+                            code = error.code or "strata_rejected"
+                            self.log_error("Strata chat: %s", code)
+                            emit({"kind": "error", "code": code, "text": "Strata hat keine Antwort geliefert."})
+                            return
+                        except (OSError, ValueError) as error:
+                            if isinstance(error, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+                                raise
+                            self.log_error("Strata chat: %s", type(error).__name__)
+                            emit({"kind": "error", "code": "strata_unreachable", "text": "Strata antwortet nicht."})
+                            return
                         emit({"kind": "result", **result})
 
                 self.stream(action)

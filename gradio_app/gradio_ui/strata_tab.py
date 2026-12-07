@@ -95,8 +95,21 @@ def chat_reply(message: str, history: list, request: gr.Request):
                 yield event.get("answer") or answer, status
                 return
         yield answer, "Strata hat keine vollständige Antwort geliefert."
-    except GatewayError:
-        yield answer, "Strata ist gerade nicht verfügbar oder die Antwort wurde unterbrochen. Versuche es später erneut."
+    except GatewayError as error:
+        if error.status == 404:
+            yield answer, "Dem Lab-Gateway fehlt die Chat-Route. Bitte die Workshop-Leitung, den Gateway nach dem Update neu zu starten."
+            return
+        hints = {
+            "gateway_unreachable": "Der Lab-Gateway ist gerade nicht erreichbar.",
+            "strata_unreachable": "Der Gateway erreicht die Strata-API nicht. Bitte die Workshop-Leitung, den Strata-Start zu prüfen.",
+            "strata_loading": "Strata lädt noch. Versuche es in einem Moment erneut.",
+            "strata_model": "Strata meldet kein passendes Qwen4-Modell. Bitte die Workshop-Leitung, das geladene Modell zu prüfen.",
+            "strata_auth": "Der Zugriff auf Strata wurde abgelehnt. Bitte die Workshop-Leitung, den API-Schlüssel zu prüfen.",
+            "strata_rejected": "Strata hat die Chat-Anfrage abgelehnt. Die Workshop-Leitung kann die API direkt prüfen.",
+            "strata_empty": "Strata hat keinen Antworttext geliefert.",
+            "strata_reasoning_only": "Qwen4 hat vor dem Ausgabelimit keinen Antworttext geliefert. Bitte die Workshop-Leitung, Thinking für den Workshop zu deaktivieren.",
+        }
+        yield answer, hints.get(error.code, "Die Strata-Antwort wurde unterbrochen. Versuche es erneut.")
     finally:
         JOBS.end(job)
 
