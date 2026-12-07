@@ -1,95 +1,63 @@
-"""Compare a growing KV cache with a budgeted cache."""
-
-from __future__ import annotations
-
-import re
+"""Guide readers through the KV-cache measurement and the published benchmark."""
 
 import gradio as gr
 
 from gradio_ui.station import LIVE_EVENT, READ_EVENT, context, intro, primary, table, table_update
 from modules.comparisons import KV_HEADERS, kv_plot, kv_summary, measured, provenance
 from modules.gateway import GatewayError
-from modules.presentation import kv_result_set, status_label, task_for
+from modules.presentation import kv_result_set, number
 from modules.runs import run_kv
 from modules.service import GATEWAY, JOBS, session_key
 
 LONG = "aime25-11"
 SHORT = "aime25-01"
 PAPER = """
-#### Paper-Übung · Welche Einstellung würdest du lokal testen?
+**Was bringt das bei der Inferenz?** Im [Paper (Tabelle 4)](https://arxiv.org/html/2604.04921v1) verglichen die Autoren Qwen3-8B auf dem Mathe-Benchmark AIME25:
 
-| Einstellung (AIME25) | Trefferquote | Durchsatz |
-|---|---:|---|
-| Full Attention | 40,8 % | Referenz |
-| TriAttention · 3.072 KV-Tokens | 40,8 % | 2,5× gegenüber Full Attention |
-| TriAttention · 2.048 KV-Tokens | 32,9 % | – |
+| Methode | Korrekte Lösungen | Durchsatz im Paper |
+|---|---:|---:|
+| Full Attention | 40,8 % | 222,8 Token/s |
+| TriAttention · 3.072 KV-Einträge | 40,8 % | 563,5 Token/s |
+| TriAttention · 2.048 KV-Einträge | 32,9 % | – |
 
-Wähle einen Startpunkt für einen eigenen Test, bei dem die Antwortqualität wichtig bleibt.
-Die Zahlen stammen aus dem Paper von Mao et al.; sie sind keine Messung dieser Workstation.
+Mit **3.072 Einträgen** erreichte der Benchmark rund **2,5-mal so viel Durchsatz** bei gleicher Trefferquote. Beim kleineren Budget sank die Trefferquote. Der Benchmark-Durchsatz ist nicht mit der Ausgaberate einer einzelnen Anfrage auf dieser Workstation gleichzusetzen.
 """
-LOCAL_CHOICES = [("Lange Fälle mit bekannten Endantworten testen", "quality"),
-                 ("Das kleinere Budget nur nach Peak-Belegung auswählen", "peak")]
-PAPER_CHOICES = [("2.048 · das kleinste veröffentlichte Budget zuerst", "2048"),
-                 ("3.072 · den Punkt mit gleicher Paper-Trefferquote zuerst", "3072")]
 
 
 def _result(run: dict, task: str):
     rows, observation = kv_summary(run, task)
     figure = kv_plot(run, task)
-    return (
-        gr.update(value=figure, visible=figure is not None),
-        table_update(KV_HEADERS, rows),
-        observation + (" Es wurde keine Cache-Zeitreihe geliefert." if rows and figure is None else "")
-        + (" Gepunktete Linie: Cache-Budget einschließlich Prompt." if figure and figure.layout.shapes else ""),
-    )
+    note = "Die gepunktete Linie zeigt das Zielbudget einschließlich Prompt. Zwischen Eingriffen kann die Belegung darüber liegen." if figure and figure.layout.shapes else ""
+    if rows and figure is None:
+        note = "Zu dieser Messung ist keine Cache-Kurve verfügbar. Die Tabelle zeigt die gemeldeten Höchstwerte."
+    return (gr.update(value=figure, visible=figure is not None), table_update(KV_HEADERS, rows),
+            "\n\n".join(filter(None, (observation, note))))
 
 
-def _details(run: dict, task_id: str) -> str:
-    task = task_for(run, task_id) or {}
-    _, results, _ = kv_result_set(run, task_id)
-    lines = [f"**Referenz:** {task.get('reference_answer', '–')}"]
-    for variant, name in (("full", "Full Attention"), ("2048", "TriAttention")):
-        result = results.get(variant) or {}
-        if not result:
-            continue
-        match = re.search(r"Antwort\s*:\s*\$?(-?\d+)", result.get("answer") or "", flags=re.I)
-        lines.append(f"- **{name}:** {match[1] if match else 'keine auswertbare Endantwort'} · {status_label(result.get('status'))}")
-    lines.append("Messaufgabe: AIME25. Das gemeinsame Antwortformat ist `Antwort: <Zahl>`.")
-    lines.append("Das Budget zählt KV-Einträge einschließlich des Prompts. Die Kurven basieren auf Tokenzählung bzw. gemeldeten Kompressionsereignissen; sie sind keine VRAM-Messung.")
-    return "\n\n".join(lines)
+def _conditions(run: dict, task: str) -> str:
+    _, results, _ = kv_result_set(run, task)
+    settings = next((item for item in run.get("tasks", []) if item.get("id") == task), {})
+    limit = settings.get("max_output_tokens")
+    limit_line = f" Beide Varianten durften höchstens {number(limit)} neue Tokens erzeugen." if limit else ""
+    task_line = "Die Aufzeichnung verwendet dieselbe AIME25-Matheaufgabe für beide Varianten."
+    if not results.get("full") or not results.get("2048"):
+        task_line = "Für diesen Versuch liegt nur eine der beiden Varianten vor."
+    return task_line + limit_line + """
+
+Ein KV-Eintrag enthält Zwischenergebnisse für die Aufmerksamkeit auf ein Token. Die Kurve nutzt Tokenzahlen und gemeldete Cache-Eingriffe; deren Position auf der Zeitachse der Ausgabe ist geschätzt. Die Messung zeigt weder die gesamte VRAM-Belegung noch einen direkten Vergleich der Antwortqualität über mehrere Aufgaben.
+"""
 
 
-def load_comparison(task: str, prediction: str):
+def load_comparison(task: str):
     task = task if task in (LONG, SHORT) else LONG
     try:
         run = GATEWAY.kv_data(task).get("recording")
     except GatewayError:
         run = None
     if not measured(run) or not kv_result_set(run, task)[1]:
-        return ("Keine lokale Messung für diese Aufgabe · Paper-Übung",
-                gr.update(visible=True), gr.update(visible=True), gr.update(value=PAPER, visible=True),
-                gr.update(value=None, visible=False), table_update(KV_HEADERS, []), "",
-                gr.update(visible=False), "", {"mode": "paper"}, "",
-                gr.update(choices=PAPER_CHOICES, value=None, label="Welches Budget würdest du zuerst lokal testen?"))
-    plot, rows, observation = _result(run, task)
-    expectation = {"long": "nur beim langen Lauf", "both": "bei beiden Läufen", "none": "bei keinem Lauf"}
-    if prediction in expectation:
-        observation = f"Du hast Evictions {expectation[prediction]} erwartet. {observation}"
-    return (provenance(run), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False),
-            plot, rows, observation, gr.update(visible=True), _details(run, task),
-            {"mode": "local", "run": run, "task": task}, "",
-            gr.update(choices=LOCAL_CHOICES, value=None, label="Du willst längere Lernchats unterstützen. Welcher nächste Test hilft bei der Budgetwahl?"))
-
-
-def transfer_feedback(state: dict, choice: str) -> str:
-    if not choice or not state:
-        return ""
-    if state["mode"] == "paper":
-        start = "3.072 ist ein guter erster Kandidat." if choice == "3072" else "2.048 spart mehr Einträge, ist für dieses Qualitätsziel aber der riskantere Start."
-        return f"{start} Im Paper erreichen 3.072 dieselben 40,8 % wie Full Attention; 2.048 liegt bei 32,9 %. Prüfe den Kandidaten mit gleich langen Fällen aus deinem Einsatz."
-    _, observed = kv_summary(state["run"], state["task"])
-    check = "Teste lange Fälle mit bekannten Antworten und ausreichend Ausgabelimit." if choice == "quality" else "Cache-Größe allein reicht nicht. Teste lange Fälle mit bekannten Antworten und ausreichend Ausgabelimit."
-    return f"{check} {observed}"
+        return ("Keine lokale Aufzeichnung für diese Aufgabe. Der veröffentlichte Benchmark steht unten.",
+                gr.update(value=None, visible=False), table_update(KV_HEADERS, []), "", gr.update(visible=False), "")
+    return (provenance(run), *_result(run, task), gr.update(visible=True), _conditions(run, task))
 
 
 def live_comparison(request: gr.Request):
@@ -99,7 +67,7 @@ def live_comparison(request: gr.Request):
         yield "Live-Messung wird vorbereitet …", *_result(partial, LONG)
         data = GATEWAY.kv_data(LONG)
         if not (data.get("live") or {}).get("available"):
-            yield "Der TriAttention-Runner ist gerade nicht verfügbar.", gr.skip(), gr.skip(), ""
+            yield "Der TriAttention-Runner ist gerade nicht verfügbar.", gr.skip(), gr.skip(), gr.skip()
             return
         partial["variants"] = data.get("variants", [])
         for event in run_kv(LONG, job):
@@ -114,56 +82,46 @@ def live_comparison(request: gr.Request):
                     partial["series"][LONG][variant] = result.get("series") or {}
                 yield "Zwischenergebnis · weitere Daten folgen …", *_result(partial, LONG)
             elif kind == "run" and measured(event.get("run")):
-                run = event["run"]
-                yield provenance(run), *_result(run, LONG)
+                yield provenance(event["run"]), *_result(event["run"], LONG)
                 return
         yield "Live-Messung ohne vollständiges Ergebnis beendet.", gr.skip(), gr.skip(), gr.skip()
     except GatewayError:
-        yield "Live-Messung nicht verfügbar oder unterbrochen. Der Vergleich oben bleibt bedienbar.", gr.skip(), gr.skip(), gr.skip()
+        yield "Live-Messung nicht verfügbar oder unterbrochen.", gr.skip(), gr.skip(), gr.skip()
     finally:
         JOBS.end(job)
 
 
 def build_triattention_tab() -> None:
     with gr.Tab("TriAttention", id="triattention"):
-        state = gr.State({})
         with gr.Column(elem_classes=["lab-section"]):
-            intro("Was passiert mit dem Cache, wenn der Lernchat lange nachdenkt?",
-                  "Du lässt dir einen längeren Lösungsweg erklären. Je mehr Tokens das Modell verarbeitet, desto mehr frühere Zustände kann es für die Aufmerksamkeit zwischenspeichern. Wir vergleichen Qwen3-8B ohne Cache-Budget mit TriAttention bei 2.048 KV-Einträgen.")
-            prediction = gr.Radio([("Nur beim langen Lauf", "long"), ("Bei beiden Läufen", "both"),
-                                   ("Bei keinem Lauf", "none")], label="Wann muss TriAttention erstmals Einträge entfernen?", value=None)
+            intro("Langer Kontext braucht Speicher: Wie hilft TriAttention?",
+                  "Je länger der Kontext, desto mehr Grafikspeicher braucht der KV-Cache. Darin speichert das Modell Zwischenergebnisse, damit es frühere Tokens bei der nächsten Ausgabe nicht erneut berechnen muss. TriAttention begrenzt diesen Speicherbedarf. Die entscheidende Frage: Bleiben die Informationen erhalten, die das Modell für eine korrekte Antwort braucht?")
+            gr.Markdown("### Qwen3-8B: ohne und mit Cache-Budget")
+            gr.Markdown("Öffne zuerst die lange Messung und verfolge, wie sich die beiden Kurven voneinander lösen. Die kurze Kontrolle zeigt, was passiert, wenn der Cache klein bleibt.")
+            task = gr.Dropdown([("Lange Generierung", LONG), ("Kurze Kontrolle", SHORT)], value=LONG, label="Aufzeichnung", interactive=True)
             with gr.Row():
-                start = primary("Läufe vergleichen")
-            status = gr.Markdown("Achte auf den ersten Knick und darauf, ob die Endantwort stimmt.", elem_classes=["lab-note"])
-
-        with gr.Column(visible=False, elem_classes=["lab-section"], elem_id="kv-results") as result:
-            gr.Markdown("### Cache-Belegung und Endantwort")
-            task = gr.Radio([("Langer Lösungsweg", LONG), ("Kurze Kontrolle", SHORT)], value=LONG, visible=False, label="Messaufgabe")
-            paper = gr.Markdown(visible=False)
+                start = primary("Messung anzeigen")
+            status = gr.Markdown(elem_classes=["lab-note"])
             plot = gr.Plot(visible=False, show_label=False, buttons=[], elem_id="kv-plot")
             rows = table()
             observation = gr.Markdown()
-            with gr.Accordion("Endantworten und Messbedingungen", open=False, visible=False) as details:
-                answers = gr.Markdown()
-            decision = gr.Radio(LOCAL_CHOICES, value=None)
-            feedback = gr.Markdown()
+            with gr.Accordion("So wurde gemessen", open=False, visible=False) as details:
+                conditions = gr.Markdown()
             with gr.Accordion("Optional: langen Lauf live wiederholen", open=False):
                 live = gr.Button("TriAttention live starten", size="sm")
-                live_status = gr.Markdown("Ein Live-Lauf kann mehrere Minuten dauern und auf einen freien Slot warten.", elem_classes=["lab-note"])
+                live_status = gr.Markdown("Ein Live-Lauf kann mehrere Minuten dauern.", elem_classes=["lab-note"])
                 live_plot = gr.Plot(visible=False, show_label=False, buttons=[])
                 live_rows = table()
                 live_note = gr.Markdown()
 
         context(
-            "Full Attention behält für frühere Tokens Keys und Values. TriAttention nutzt kalibrierte Query-Statistiken und relative Positionen, um weniger nützliche Einträge zu entfernen. Mao et al. berichten für 3.072 KV-Tokens 40,8 % auf AIME25 und 2,5-fachen Durchsatz bei gleicher Trefferquote wie Full Attention. Eine lokale Einzelaufgabe prüft weder dieselbe Trefferquote noch den allgemeinen Wissenserhalt.",
+            "**Das Problem:** Einfach die ältesten Einträge zu löschen, kann wichtige Hinweise entfernen. Auch ein Blick auf die letzten Aufmerksamkeitsschritte reicht nicht immer: Mit der Position ändert sich, wie das Modell frühere Tokens gewichtet.\n\n"
+            "**Die Lösung im Paper:** Mao et al. schätzen, welche Abstände zu früheren Tokens ein Modell typischerweise wichtig findet. Wenn der Cache zu groß wird, bewertet TriAttention die gespeicherten Einträge mit diesem Muster und entfernt niedriger bewertete Einträge. So muss das Modell für jeden neuen Schritt weniger Daten aus dem Speicher lesen. Das kann vor allem bei langen Ausgaben und mehreren Anfragen gleichzeitig helfen.\n\n" + PAPER,
             "Cache-Budget und Antwortqualität getrennt prüfen: Messen, wo die Belegung sinkt, und mit vollständigen Referenzantworten kontrollieren, was erhalten bleibt.",
-            "- [Paper von Mao et al.](https://arxiv.org/abs/2604.04921) · Methode, Budgetwahl und AIME25-Ergebnisse.\n"
-            "- [Projektseite](https://weianmao.github.io/tri-attention-project-page/) · Visualisierung der Methode.\n"
-            "- [TriAttention-Repository](https://github.com/WeianMao/triattention) · Implementierung und Reproduktion.",
+            "- [TriAttention-Paper](https://arxiv.org/abs/2604.04921) · Verfahren und Benchmarks.\n"
+            "- [Projektseite](https://weianmao.github.io/tri-attention-project-page/) · Visualisierte Ergebnisse.\n"
+            "- [Code](https://github.com/WeianMao/triattention) · Implementierung und Reproduktion.",
         )
-
-        gr.on([start.click, task.input], load_comparison, [task, prediction],
-              [status, result, task, paper, plot, rows, observation, details, answers, state, feedback, decision],
+        gr.on([start.click, task.input], load_comparison, [task], [status, plot, rows, observation, details, conditions],
               trigger_mode="always_last", **READ_EVENT)
-        decision.input(transfer_feedback, [state, decision], feedback, **READ_EVENT)
         live.click(live_comparison, outputs=[live_status, live_plot, live_rows, live_note], **LIVE_EVENT)

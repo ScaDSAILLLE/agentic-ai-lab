@@ -88,7 +88,7 @@ Der Runner startet vLLM pro Variante auf GPU 0; OmniVoice bleibt für den KV-Blo
 | `LAB_GATEWAY_URL` | Gateway für die Gradio-App, Standard `http://127.0.0.1:8000` |
 | `LAB_GATEWAY_TOKEN` | optionaler Bearer-Token für das Gateway |
 | `LAB_GRADIO_AUTH` | optionaler Zugangsschutz für den Gradio-Share-Link, Format `benutzer:passwort` |
-| `LAB_GRADIO_QUEUE_SIZE` | maximale Gradio-Warteschlange, Standard `8` |
+| `LAB_GRADIO_QUEUE_SIZE` | wartende Live-Anfragen in Gradio, Standard und Obergrenze `5` |
 
 ## Meetup durchführen
 

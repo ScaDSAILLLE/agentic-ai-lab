@@ -37,18 +37,30 @@ def kv_run(task: str, end: int, evictions: list[int]) -> dict:
     }
 
 
-def test_kv_task_switch_replaces_plot_and_feedback_snapshot(monkeypatch):
+def test_kv_task_switch_replaces_plot_and_reading(monkeypatch):
     long, short = triattention_tab.LONG, triattention_tab.SHORT
     runs = {long: kv_run(long, 3000, [1960]), short: kv_run(short, 700, [])}
     monkeypatch.setattr(triattention_tab.GATEWAY, "kv_data", lambda task: {"recording": runs[task]})
-    large = triattention_tab.load_comparison(long, "long")
-    control = triattention_tab.load_comparison(short, "long")
-    assert tuple(large[4]["value"].data[0].x) == (0, 3000)
-    assert tuple(control[4]["value"].data[0].x) == (0, 700)
-    assert large[4]["value"].data[-1].name == "Erste Eviction"
-    assert "1.960" in triattention_tab.transfer_feedback(large[9], "quality")
-    assert "keine Einträge entfernt" in triattention_tab.transfer_feedback(control[9], "quality")
-    assert "kein Qualitätserhalt" in large[6]
+    large = triattention_tab.load_comparison(long)
+    control = triattention_tab.load_comparison(short)
+    assert tuple(large[1]["value"].data[0].x) == (0, 3000)
+    assert tuple(control[1]["value"].data[0].x) == (0, 700)
+    assert large[1]["value"].data[-1].name == "Erste Eviction"
+    assert "1.960" in large[3]
+    assert "keine Einträge entfernt" in control[3]
+    assert "Antwortqualität offen" in large[3]
+
+
+def test_reported_kv_run_separates_cache_savings_and_speed():
+    task = triattention_tab.LONG
+    run = kv_run(task, 8192, [1960])
+    run["results"][task]["full"].update(kv_peak=8450, decode_tps=38.0)
+    run["results"][task]["2048"].update(kv_peak=2176, decode_tps=36.2, evictions=50)
+    rows, observation = kv_summary(run, task)
+    assert "74,2 % weniger" in observation
+    assert "38,0 → 36,2" in observation
+    assert "langsamer" in observation
+    assert rows[1][-1] == "Ausgabelimit erreicht"
 
 
 def test_kv_missing_telemetry_and_preview_do_not_create_hardware_curves(monkeypatch):
@@ -56,10 +68,9 @@ def test_kv_missing_telemetry_and_preview_do_not_create_hardware_curves(monkeypa
     run = kv_run(task, 3000, [1960])
     assert kv_plot({**run, "series": {}}, task) is None
     monkeypatch.setattr(triattention_tab.GATEWAY, "kv_data", lambda _: {"preview": {**run, "kind": "preview"}})
-    result = triattention_tab.load_comparison(task, "long")
-    assert "Paper-Übung" in result[0]
-    assert not result[4]["visible"]
-    assert "40,8 %" in triattention_tab.transfer_feedback(result[9], "3072")
+    result = triattention_tab.load_comparison(task)
+    assert "veröffentlichte Benchmark" in result[0]
+    assert not result[1]["visible"]
 
 
 def test_live_kv_updates_after_every_variant(monkeypatch):
@@ -105,8 +116,8 @@ def test_offline_strata_has_no_preview_measurements(monkeypatch):
         raise GatewayError("private host details")
 
     monkeypatch.setattr(strata_tab.GATEWAY, "moe_data", offline)
-    result = strata_tab.load_comparison("active")
-    assert not result[2]["visible"]
+    result = strata_tab.load_comparison()
+    assert not result[1]["visible"]
     assert "private host details" not in result[0]
 
 
@@ -134,7 +145,37 @@ def test_recorded_speech_uses_fixed_filenames_and_ignores_external_metadata(tmp_
     (tmp_path / "speech.json").write_text(json.dumps(payload), encoding="utf-8")
     assert load_recording(tmp_path)[1] == {"sopro-file": {"audio": b"approved wav", "synthesis_ms": 100}}
     monkeypatch.setattr(tts_tab, "SPEECH_RECORDING_DIR", str(tmp_path))
-    result = tts_tab.recorded("first")
+    result = tts_tab.recorded()
     assert result[0].startswith("Aufzeichnung")
-    assert result[5]["value"] == b"approved wav"
-    assert "audio" not in result[8]["sopro-file"]
+    assert result[3]["value"] == b"approved wav"
+
+
+def test_chat_keeps_recent_text_turns_within_gateway_limit():
+    history = [{"role": role, "content": content} for _ in range(5) for role, content in
+               (("user", "Eine Frage"), ("assistant", "Eine Antwort"))]
+    assert len(strata_tab.chat_payload("Nachfrage", history)) == 7
+    history[-1]["content"] = "ä" * 4000
+    assert strata_tab.chat_payload("Nachfrage", history) == [{"role": "user", "content": "Nachfrage"}]
+    with pytest.raises(ValueError):
+        strata_tab.chat_payload("x" * 801, [])
+
+
+def test_tts_compares_only_equal_inputs():
+    row = {"first_audio_ms": 600, "synthesis_ms": 1900, "rtf": 0.3}
+    a = {"text": "Text A", "metrics": row}
+    b = {"text": "Text B", "metrics": row}
+    assert not tts_tab.live_results(a, b)[1]["visible"]
+    assert tts_tab.live_results(a, a)[1]["visible"]
+
+
+def test_live_chat_and_synthesis_share_the_workshop_queue():
+    from app import demo
+    from config import QUEUE_SIZE
+
+    handlers = [fn for fn in demo.fns.values() if fn.api_name in {
+        "workshop_qwen4", "generate_sopro", "generate_omni", "live_comparison",
+    }]
+    assert len(handlers) == 4
+    assert {fn.concurrency_id for fn in handlers} == {"workshop-live"}
+    assert all(fn.queue and fn.concurrency_limit == 1 for fn in handlers)
+    assert 1 <= QUEUE_SIZE <= 5

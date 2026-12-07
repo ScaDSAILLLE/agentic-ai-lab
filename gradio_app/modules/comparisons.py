@@ -15,8 +15,8 @@ from modules.presentation import (
 
 BLUE = "#0074ac"
 SLATE = "#465866"
-KV_HEADERS = ["Variante", "Peak · KV-Einträge", "Evictions", "Decode · Token/s", "Antwortstatus"]
-STRATA_HEADERS = ["Variante", "Startstatus", "GPU · MiB", "Host · MiB", "Erster Token · ms", "Decode · Token/s"]
+KV_HEADERS = ["Variante", "Max. KV-Einträge", "Cache-Eingriffe", "Ausgabe · Token/s", "Testende"]
+STRATA_HEADERS = ["Variante", "Startstatus", "GPU · MiB", "RAM · MiB", "Erster Token · ms", "Ausgabe · Token/s"]
 TTS_HEADERS = ["Variante", "Erster Block · ms", "Synthese · ms", "RTF", "Status"]
 SPEECH_LABELS = {"sopro-file": "Sopro · Datei", "sopro-stream": "Sopro · Streaming", "omni": "OmniVoice · Datei"}
 
@@ -95,27 +95,37 @@ def kv_summary(run: dict, task: str) -> tuple[list, str]:
         item = results.get(variant["id"])
         if not item:
             continue
-        status = status_label(item.get("status"))
+        status = "Ausgabelimit erreicht" if item.get("status") == "truncated" or item.get("truncated") else status_label(item.get("status"))
         if item.get("status") == "complete" and isinstance(item.get("correct"), bool):
             status = "korrekt" if item["correct"] else "nicht korrekt"
         rows.append([_kv_label(variant), number(item.get("kv_peak")), number(item.get("evictions")),
                      number(item.get("decode_tps"), 1), status])
     baseline, optimized = results.get("full") or {}, results.get("2048") or {}
+    peak_full, peak_tri = baseline.get("kv_peak"), optimized.get("kv_peak")
+    observations = []
+    if finite(peak_full) and peak_full > 0 and finite(peak_tri):
+        change = 100 * (1 - peak_tri / peak_full)
+        if change > 0:
+            observations.append(f"**Speicherbedarf des Caches:** {number(change, 1)} % weniger Einträge am jeweiligen Höchststand ({number(peak_full)} → {number(peak_tri)}). Das schafft Spielraum für mehr Kontext. Gemessen wurden Einträge, nicht der gesamte Grafikspeicher.")
+        else:
+            observations.append("**Cache-Belegung:** TriAttention senkte den Höchststand in diesem Lauf nicht.")
     first = kv_first_eviction(run, task, "2048")
     if first is not None:
         qualifier = "etwa " if (series.get("2048") or {}).get("x_unit") == "generated_tokens_estimate" else ""
-        reading = f"Erste Eviction bei {qualifier}**{number(first)} generierten Tokens**."
+        observations.append(f"Die Raute markiert den ersten Eingriff: Nach {qualifier}**{number(first)} ausgegebenen Tokens** entfernt TriAttention zum ersten Mal Cache-Einträge.")
     elif optimized.get("status") in ("complete", "truncated") and optimized.get("evictions") == 0:
-        reading = "TriAttention hat in diesem Lauf keine Einträge entfernt."
-    else:
-        reading = "Für diesen Vergleich ist keine erste Eviction belegt."
+        observations.append("TriAttention hat in diesem Lauf keine Einträge entfernt. Der kurze Test zeigt, warum ein Cache-Budget erst bei ausreichend langem Kontext einen Unterschied macht.")
+    speed_full, speed_tri = baseline.get("decode_tps"), optimized.get("decode_tps")
+    if finite(speed_full) and finite(speed_tri):
+        faster = "TriAttention gab hier schneller aus." if speed_tri > speed_full else ("Hier gab es keinen Geschwindigkeitsgewinn." if speed_tri == speed_full else "TriAttention gab hier etwas langsamer aus." if speed_tri >= 0.9 * speed_full else "TriAttention gab hier langsamer aus.")
+        observations.append(f"**Ausgabetempo:** {number(speed_full, 1)} → {number(speed_tri, 1)} Token/s. {faster}")
     if any(item.get("status") == "truncated" or item.get("truncated") for item in (baseline, optimized)):
-        reading += " Das Ausgabelimit wurde erreicht; daraus lässt sich kein Qualitätserhalt ableiten."
+        observations.append("**Antwortqualität offen:** Das Modell durfte nur eine feste Zahl neuer Tokens erzeugen. Mindestens ein Lauf endete an diesem Limit, bevor die Aufgabe abschließend bewertet werden konnte. Das Limit ist unabhängig von der Größe des KV-Caches.")
     elif all(item.get("status") == "complete" and item.get("correct") is True for item in (baseline, optimized)):
-        reading += " Beide Endantworten stimmen für diese Aufgabe mit der Referenz überein."
+        observations.append("**Antwortqualität:** Beide Endantworten stimmen für diese Aufgabe mit der Referenz überein.")
     elif any(item.get("status") == "complete" and item.get("correct") is False for item in (baseline, optimized)):
-        reading += " Mindestens eine Endantwort stimmt nicht mit der Referenz überein."
-    return rows, reading
+        observations.append("**Antwortqualität:** Mindestens eine Endantwort stimmt nicht mit der Referenz überein.")
+    return rows, "\n\n".join(observations)
 
 
 def strata_pair(run: dict | None) -> tuple[dict, list[dict]]:
@@ -159,12 +169,19 @@ def strata_observation(run: dict, rows: list[dict]) -> str:
         text = "GPU-only hat in dieser Konfiguration geantwortet."
         if answered:
             text += " Strata hat ebenfalls geantwortet; interessant ist jetzt, wie der Speicher genutzt wird."
-        if strata_compatible(run, rows) and all(row.get("status") == "complete" and finite(row.get("decode_tps")) and row["decode_tps"] > 0 for row in rows):
-            text += f" Decode-Rate Strata/GPU-only: **{number(strata['decode_tps'] / baseline['decode_tps'], 2)}×** (beide Engines im Vergleich)."
+        speeds = [strata_speed(row) for row in rows]
+        if strata_compatible(run, rows) and all(row.get("status") == "complete" for row in rows) and all(finite(speed) and speed > 0 for speed in speeds):
+            ratio = speeds[1] / speeds[0]
+            text += f" **Ausgabetempo:** Strata erreicht {number(ratio, 2)}× die Rate von llama.cpp."
         return text
     if answered:
         return "Strata hat geantwortet. Ohne belastbare GPU-only-Referenz bleiben Startfähigkeit und Zeitpreis der Auslagerung im direkten Vergleich offen."
     return "Für diese Konfiguration ist noch kein erfolgreicher Start belegt."
+
+
+def strata_speed(row: dict):
+    # SSE chunks do not necessarily correspond to tokens.
+    return None if row.get("decode_tps_source") == "stream-chunks" else row.get("decode_tps")
 
 
 def strata_table(rows: list[dict]) -> list[list[str]]:
@@ -179,9 +196,9 @@ def strata_table(rows: list[dict]) -> list[list[str]]:
             return "Format/Loader inkompatibel"
         return status_label(status)
 
-    return [["GPU-only" if row.get("placement_id") == "gpu-only" else "Strata · GPU + Host",
+    return [["llama.cpp · GPU-only" if row.get("placement_id") == "gpu-only" else "Strata · GPU + RAM",
              start_status(row), number(row.get("gpu_vram_mib")), number(row.get("host_ram_mib")),
-             number(row.get("ttft_ms")), number(row.get("decode_tps"), 1)] for row in rows]
+             number(row.get("ttft_ms")), number(strata_speed(row), 1)] for row in rows]
 
 
 def speech_table(results: dict) -> list[list[str]]:

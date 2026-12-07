@@ -32,13 +32,13 @@ def build_demo() -> gr.Blocks:
     with gr.Blocks(
         title="Agentic AI Performance Lab",
         fill_height=False,
-    ) as demo:
-        with gr.Column(elem_id="lab-workspace"):
-            render_global_header()
-            with gr.Tabs(selected="triattention"):
-                build_triattention_tab()
-                build_strata_tab()
-                build_tts_tab()
+        delete_cache=config.AUDIO_CACHE,
+    ) as demo, gr.Column(elem_id="lab-workspace"):
+        render_global_header()
+        with gr.Tabs(selected="triattention"):
+            build_triattention_tab()
+            build_strata_tab()
+            build_tts_tab()
     return demo
 
 
@@ -77,6 +77,7 @@ def main() -> None:
     demo.queue(
         default_concurrency_limit=1,
         max_size=config.QUEUE_SIZE,
+        api_open=False,
     )
     demo.launch(
         server_name=args.host,
@@ -86,7 +87,6 @@ def main() -> None:
         auth_message="Agentic AI Performance Lab · Zugang nur für den Workshop.",
         theme=config.theme,
         css=config.GLOBAL_CSS,
-        allowed_paths=[str(config.AUDIO_DIR)],
         favicon_path=str(config.LOGO_PATH),
         footer_links=[],
         show_error=False,

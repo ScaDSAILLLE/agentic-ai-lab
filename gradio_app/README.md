@@ -1,6 +1,6 @@
 # Agentic AI Performance Lab · Gradio
 
-Drei Zehn-Minuten-Übungen: Cache-Budget im Lernchat, Modellplatzierung auf einer RTX 3090 und eine Sprachantwort auf dem Weg zum Bahnhof.
+Drei Zehn-Minuten-Stationen: Cache-Druck bei langem Kontext, Modellplatzierung auf einer RTX 3090 und Sprachsynthese auf CPU und GPU.
 
 ## Start
 
@@ -18,9 +18,9 @@ Lokal: <http://127.0.0.1:7860>. Die getrennte Umgebung nutzt **Gradio 6.22.0**. 
 
 | Station | Anbindung | Wenn Daten fehlen |
 |---|---|---|
-| TriAttention | `GET /api/kv/data?task_id=…`, optional `POST /api/kv` · `aime25-11` und `aime25-01` | Paper-Übung ohne Hardwarekurve. Lokaler Qualitätsnachweis nur mit vollständigen Referenzantworten. |
-| Strata | `GET /api/moe/data?workshop=1` bevorzugt die A/B-Aufzeichnung, optional `POST /api/moe` · `study-notes` | Zeigt vorhandene Einzelmessung oder fehlende Referenz. OOM setzt einen entsprechend aufgezeichneten Fehler voraus. |
-| Sprachausgabe | `GET /api/status`, `POST /api/tts/{sopro,omnivoice}` · fester Bahnhofstext | Bei einem ausgefallenen Worker läuft der andere weiter. Ein vorbereitetes Hörbeispiel bleibt unabhängig von der Live-Warteschlange verfügbar. |
+| TriAttention | `GET /api/kv/data?task_id=…`, optional `POST /api/kv` · `aime25-11` und `aime25-01` | Der veröffentlichte Benchmark bleibt sichtbar. Ein lokaler Lauf am Ausgabelimit liefert keinen Qualitätsvergleich. |
+| Strata | `GET /api/moe/data?workshop=1` bevorzugt die lokale A/B-Aufzeichnung; `POST /api/moe/chat` streamt Text vom geladenen Qwen4 | Veröffentlichte Referenzwerte stehen getrennt von der Workstation-Messung. OOM setzt einen entsprechend aufgezeichneten Fehler voraus. |
+| Sprachausgabe | `GET /api/status`, `POST /api/tts/{sopro,omnivoice}` · gemeinsames editierbares Textfeld, bis zu 500 Zeichen | Beide Aktionen sind unabhängig. Ein vorbereitetes Hörbeispiel bleibt während Live-Läufen verfügbar. |
 
 Für eine freigegebene Sprachaufzeichnung den laufenden Gateway mit beiden Sopro-Modi messen. OmniVoice wird aufgenommen, wenn verfügbar:
 
@@ -28,7 +28,7 @@ Für eine freigegebene Sprachaufzeichnung den laufenden Gateway mit beiden Sopro
 uv run app.py --record-speech runtime_data/speech-workshop
 ```
 
-Danach Audios und Messwerte anhören/prüfen und `LAB_GRADIO_SPEECH_RECORDING=runtime_data/speech-workshop` in `.env` setzen. Der Ordner muss beim Aufzeichnen neu sein. Die App zeigt für diese freigegebene Aufnahme einen eigenen Button und bietet sie bei einem vollständigen Worker-Ausfall auch als Fallback an. Browser-Rezeption und Wiedergabestart werden nicht gemessen; alle Player geben fertige WAVs aus.
+Danach Audios und Messwerte anhören/prüfen und `LAB_GRADIO_SPEECH_RECORDING=runtime_data/speech-workshop` in `.env` setzen. Der Ordner muss beim Aufzeichnen neu sein. Die App zeigt für diese freigegebene Aufnahme einen eigenen Button. Browser-Empfang und Wiedergabestart werden nicht gemessen; alle Player geben fertige WAVs aus.
 
 ## Tests
 

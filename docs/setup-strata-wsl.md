@@ -100,9 +100,10 @@ A und B verwenden dieselbe GGUF, denselben Prompt, 8192 Kontext und einen Slot. 
 ### Wenn die GPU-only-Probe tatsächlich mit OOM scheitert
 
 Den Referenzversuch mit freier Karte ausführen. Die Logzeile muss einen
-GPU-Speicherfehler bestätigen. Für den neuen Lernzettel-Versuch auf derselben
-GGUF danach in Gradio „Lernzettel live erzeugen“ ausführen und die Run-ID von B
-aus `runs/moe/` übernehmen. Auf dem Host exakt dieselbe GGUF-Revision, dasselbe
+GPU-Speicherfehler bestätigen. Für die passende Benchmark-Aufgabe auf derselben
+GGUF danach `POST /api/moe` mit `{"task_id":"study-notes"}` am lokalen Gateway
+ausführen und die Run-ID von B aus `runs/moe/` übernehmen. Der Live-Chat speichert
+keine Benchmarks. Auf dem Host exakt dieselbe GGUF-Revision, dasselbe
 Kontextlimit und die jeweils belegte Karte prüfen. Dann A und B aufnehmen:
 
 ```bash

@@ -285,6 +285,22 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(placement["status"], "complete")
         self.assertIsNotNone(server.MOE_STORE.latest_measurement())
 
+    def test_strata_chat_streams_text_without_storing_a_benchmark(self):
+        previous = server.MOE_STORE.latest_measurement()
+        messages = [{"role": "user", "content": "Hallo"}, {"role": "assistant", "content": "Hi"},
+                    {"role": "user", "content": "Sag mehr"}]
+        events = post_events(self.base + "/api/moe/chat", {"messages": messages})
+        self.assertEqual(events[0]["kind"], "started")
+        self.assertEqual("".join(e["delta"] for e in events if e["kind"] == "text"), "Antwort der Leitstelle.")
+        self.assertEqual(events[-1]["answer"], "Antwort der Leitstelle.")
+        self.assertEqual(server.MOE_STORE.latest_measurement(), previous)
+
+    def test_strata_chat_rejects_non_text_roles(self):
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            post_events(self.base + "/api/moe/chat", {"messages": [{"role": "system", "content": "test"}]})
+        self.assertEqual(caught.exception.code, 400)
+        caught.exception.close()
+
     def test_workshop_moe_reference_survives_new_study_run(self):
         server.MOE_STORE.save({
             "run_id": "workshop-ab", "kind": "measurement", "created_at": "2000-01-01",

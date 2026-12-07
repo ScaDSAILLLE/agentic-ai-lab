@@ -1,6 +1,6 @@
-"""Compare GPU-only placement with a GPU/host configuration."""
+"""Local and published placement comparisons, followed by a live Qwen4 chat."""
 
-from __future__ import annotations
+import json
 
 import gradio as gr
 
@@ -14,119 +14,159 @@ from modules.comparisons import (
 )
 from modules.gateway import GatewayError
 from modules.presentation import short
-from modules.runs import run_moe
+from modules.runs import run_chat
 from modules.service import GATEWAY, JOBS, session_key
 
-STUDY_TASK = "study-notes"
-PREDICTIONS = {
-    "tight": "Startet, aber mehr Kontext könnte es kippen",
-    "load": "Scheitert bereits beim Laden der Gewichte",
-    "headroom": "Startet mit Reserven für längere Prompts",
-}
+BENCH_ROOT = "https://github.com/Niko1221/Strata/blob/main/docs/bench-results"
+BENCHMARKS = f"""
+**Einordnung mit veröffentlichten Messungen**
+
+| System | Qwen4-35B-A3B | Ausgabetempo |
+|---|---|---:|
+| RTX 3090 · Strata 0.1.73 | UD-Q4_K_M, kurzer Chat | 143,7 Token/s (Median) |
+| 3 × Tesla à 32 GiB · llama.cpp b12973 | UD-Q8_K_XL | 51 Token/s |
+| Dieselben 3 Tesla · Strata 0.1.73 | UD-Q8_K_XL, mit MTP | 105,3 Token/s (Median) |
+
+Der [3090-Bericht]({BENCH_ROOT}/2026-12-04-community-rtx-3090-qwen4-35b-a3b/README.md) zeigt, welches Tempo mit einer einzelnen Karte möglich war. Im [Tesla-Bericht]({BENCH_ROOT}/2026-12-04-community-3x-tesla-32gb-qwen4-35b-a3b/README.md) war die Strata-Konfiguration auf demselben Rechner schneller als llama.cpp; sie nutzte auch MTP, das Ausgabetokens vorhersagt. Die Werte stammen aus unterschiedlichen Setups. Einen Geschwindigkeitsvorteil für dieselbe Quantisierung auf **unserer 3090** belegt nur der lokale Vergleich.
+"""
 
 
-def _conditions(run: dict, rows: list[dict]) -> str:
-    source = run.get("source") or {}
-    conditions = " · ".join(f"{label}: {short(source[key])}" for key, label in (
-        ("hardware", "Hardware"), ("engine", "Engine"), ("model", "Modell"),
-        ("quantization", "GGUF/Quantisierung"), ("context", "Kontextlimit"),
-    ) if source.get(key))
-    placement = [short(row.get("placement"), 220) for row in rows if row.get("placement")]
-    return "\n\n".join(filter(None, [conditions, *placement,
-        "GPU- und Host-Werte können unterschiedliche Größen erfassen, etwa Kartenbelegung und Experten-Cache. Fehlende Werte sind mit „—“ markiert."]))
-
-
-def load_comparison(prediction: str):
+def load_comparison():
     try:
         data = GATEWAY.moe_data()
     except GatewayError:
         data = {}
     run = data.get("reference") or data.get("recording")
     _, rows = strata_pair(run)
-    reflection = ""
-    if prediction in PREDICTIONS:
-        reflection = ("Deine Vermutung: „" + PREDICTIONS[prediction] + "“ Entscheidend ist, wie viel Speicher "
-                      "Gewichte und Laufzeit zusammen brauchen – und wo sie liegen.\n\n")
     if not rows:
-        return ("Keine freigegebene lokale Aufzeichnung verfügbar.", gr.update(visible=True),
-                table_update(STRATA_HEADERS, []), reflection + "Strata kann Gewichtsteile im Host-RAM halten. Ob das hier für einen erfolgreichen Start reicht, muss ein realer Versuch zeigen.",
-                gr.update(visible=False), "", {"rows": []}, "", gr.update(value=None))
-    return (provenance(run), gr.update(visible=True), table_update(STRATA_HEADERS, strata_table(rows)),
-            reflection + strata_observation(run, rows), gr.update(visible=True), _conditions(run, rows),
-            {"rows": rows, "run": run}, "", gr.update(value=None))
+        return ("Keine lokale Aufzeichnung verfügbar. Die veröffentlichten Vergleichswerte stehen unten.",
+                table_update(STRATA_HEADERS, []), "", gr.update(visible=False), "")
+    source = run.get("source") or {}
+    conditions = " · ".join(f"{label}: {short(source[key])}" for key, label in (
+        ("hardware", "Hardware"), ("engine", "Engine"), ("quantization", "GGUF"), ("context", "Kontextlimit"),
+    ) if source.get(key))
+    placement = [short(row.get("placement"), 220) for row in rows if row.get("placement")]
+    details = "\n\n".join(filter(None, [conditions, *placement,
+        "GPU- und Host-Werte können unterschiedliche Größen erfassen, etwa Kartenbelegung und Experten-Cache. — bedeutet: nicht gemeldet."]))
+    return (provenance(run), table_update(STRATA_HEADERS, strata_table(rows)),
+            strata_observation(run, rows), gr.update(visible=True), details)
 
 
-def transfer_feedback(state: dict, choice: str) -> str:
-    if not state or not choice:
-        return ""
-    result = state["rows"]
-    evidence = strata_observation(state["run"], result) if result else "Eine passende GPU-only-Aufzeichnung fehlt als Ausgangspunkt."
-    reply = ("Damit testest du den Engpass: Starte mit derselben GGUF und mehr Kontext und miss Start, Zeit bis zum ersten Token, VRAM und Host-RAM."
-             if choice == "repeat" else "Kurze Prompts verraten nicht, ob die Gewichte plus größerer KV-Cache gemeinsam in den Speicher passen. Wiederhole die passenden Startversuche mit mehr Kontext.")
-    return f"{reply}\n\n{evidence}"
+def chat_payload(message, history):
+    if not isinstance(message, str) or not 1 <= len(message.strip()) <= 800:
+        raise ValueError("Bitte 1 bis 800 Zeichen als Text eingeben.")
+    messages = [{"role": "user", "content": message.strip()}]
+    # Keep only recent complete text turns and respect the gateway's JSON body limit.
+    for i in range(len(history) - 2, max(-1, len(history) - 7), -2):
+        pair = history[i:i + 2]
+        if [item.get("role") for item in pair] != ["user", "assistant"] or not all(
+            isinstance(item.get("content"), str) and item["content"].strip() for item in pair
+        ):
+            break
+        candidate = [{"role": item["role"], "content": item["content"]} for item in pair] + messages
+        if len(json.dumps({"messages": candidate}).encode()) > 4096:
+            break
+        messages = candidate
+    if len(json.dumps({"messages": messages}).encode()) > 4096:
+        raise ValueError("Die Nachricht ist zu lang. Bitte kürzer formulieren.")
+    return messages
 
 
-def live_comparison(request: gr.Request):
-    job = JOBS.begin(session_key(request))
+def chat_reply(message: str, history: list, request: gr.Request):
     try:
-        yield "Lernzettel wird vorbereitet …", table_update(STRATA_HEADERS, []), gr.update(value="", visible=False), ""
-        for event in run_moe(STUDY_TASK, job):
-            kind = event.get("kind")
-            if kind in ("queue", "started", "first"):
-                status = {"queue": "Wartet auf den Gateway …", "started": "Strata startet …", "first": "Die ersten Tokens sind da …"}[kind]
-                yield status, gr.skip(), gr.skip(), gr.skip()
-            elif kind == "run":
-                run = event.get("run") or {}
-                _, rows = strata_pair(run)
-                if not rows:
-                    break
-                answer = short(rows[0].get("answer"), 1800)
-                yield provenance(run), table_update(STRATA_HEADERS, strata_table(rows)), gr.update(value=answer, visible=bool(answer)), _conditions(run, rows)
+        messages = chat_payload(message, history)
+    except ValueError as exc:
+        yield "", str(exc)
+        return
+    job = JOBS.begin(session_key(request))
+    answer = ""
+    try:
+        yield "", "Strata verarbeitet die Anfrage …"
+        for event in run_chat(messages, job):
+            if event.get("kind") == "text" and isinstance(event.get("delta"), str):
+                answer += event["delta"]
+                yield answer, "Antwort läuft …"
+            elif event.get("kind") == "queue":
+                yield answer, "Wartet auf den Strata-Slot …"
+            elif event.get("kind") == "result":
+                status = "Antwort fertig."
+                if event.get("status") == "truncated":
+                    status = "Chat-Ausgabelimit erreicht. Für mehr Details stelle eine kurze Anschlussfrage."
+                yield event.get("answer") or answer, status
                 return
-        yield "Keine vollständige Strata-Messung geliefert.", gr.skip(), gr.skip(), gr.skip()
+        yield answer, "Strata hat keine vollständige Antwort geliefert."
     except GatewayError:
-        yield "Strata-Live-Test nicht verfügbar oder unterbrochen. Die Aufzeichnung oben bleibt bedienbar.", gr.skip(), gr.skip(), gr.skip()
+        yield answer, "Strata ist gerade nicht verfügbar oder die Antwort wurde unterbrochen. Versuche es später erneut."
     finally:
         JOBS.end(job)
 
 
-def build_strata_tab() -> None:
-    with gr.Tab("Strata", id="strata"):
-        state = gr.State({})
-        with gr.Column(elem_classes=["lab-section"]):
-            intro("Passt dein lokaler Lernassistent auf eine RTX 3090?",
-                  "Du willst aus deinen Notizen Lernzettel erstellen, ohne sie hochzuladen. Wir testen Qwen4-35B-A3B auf einer 3090 mit 24 GiB: einmal mit allen Gewichten auf der GPU, einmal mit Strata und Hauptspeicher.")
-            prediction = gr.Radio([(text, key) for key, text in PREDICTIONS.items()], value=None,
-                                  label="Dein Tipp für die GPU-only-Probe: Woran würde sie zuerst scheitern?")
-            with gr.Row():
-                start = primary("Startversuche vergleichen")
-            status = gr.Markdown("Schau zuerst: Antwortet das Modell, oder wo scheitert der Lauf?", elem_classes=["lab-note"])
+class WorkshopChat(gr.ChatInterface):
+    """Use Gradio's chat layout, with admission and generation in one queued event."""
 
-        with gr.Column(visible=False, elem_classes=["lab-section"]) as result:
-            gr.Markdown("### Start, Speicher und Antwortzeit")
-            rows = table()
-            observation = gr.Markdown()
-            with gr.Accordion("Messbedingungen und Platzierung", open=False, visible=False) as details:
-                conditions = gr.Markdown()
-            decision = gr.Radio([("Mit mehr Kontext neu messen: Start, erster Token, GPU- und Host-Speicher", "repeat"),
-                                 ("Die Decode-Rate mit kurzen Prompts als Planungswert übernehmen", "reuse")], value=None,
-                                label="Der Assistent soll ein ganzes Skript statt einer Seite verarbeiten. Was prüfst du als Nächstes?")
-            feedback = gr.Markdown()
-            with gr.Accordion("Optional: Lernzettel mit Strata erzeugen", open=False):
-                gr.Markdown("Fester Prompt: Erstelle aus WG-Mieten einen Lernzettel zu Median und Mittelwert. Das ist ein neuer Strata-Einzellauf, kein Teil des aufgezeichneten A/B-Vergleichs.")
-                live = gr.Button("Lernzettel live erzeugen", size="sm")
-                live_status = gr.Markdown("Der Lauf kann auf einen freien Slot warten.", elem_classes=["lab-note"])
-                live_rows = table()
-                live_answer = gr.Textbox(label="Antwort", interactive=False, lines=4, visible=False)
-                live_conditions = gr.Markdown()
-
-        context(
-            "Mixture of Experts bedeutet: Ein Router wählt pro Token passende Expertengruppen. Weniger aktive Parameter senken den Rechenaufwand, machen die übrigen Gewichte aber nicht überflüssig. Strata kann Gewichte im Host halten und GPU-Speicher entlasten. Das kann Start und Latenz verändern; die tatsächliche Wirkung hängt von Quantisierung, Engine, Kontext und Platzierung ab.",
-            "Erst prüfen, **ob** das Modell mit deinem Kontext startet. Danach messen, **wie schnell** es antwortet. Laufende Parameter, GGUF-Dateigröße und belegter VRAM beantworten unterschiedliche Fragen.",
-            "- [Strata 0.2.26](https://github.com/Niko1221/Strata/releases/tag/v0.2.26) · Qwen4-Unterstützung und veröffentlichte 3090-Probe.\n"
-            "- [Strata-Modellkarte](https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata) · Modellpakete, Quantisierung und separate Lookup-Datei.",
+    def _setup_events(self):
+        # Gradio 6.22's default chain clears/locks the input before attempting to
+        # join the queue. A full queue then leaves the field locked. This event
+        # changes the field only after Gradio has accepted the request.
+        self.textbox.submit(
+            self._workshop_submit, [self.textbox, self.chatbot_state],
+            [self.chatbot, self.chatbot_state, self.textbox, *self.additional_outputs],
+            api_name="workshop_qwen4", **LIVE_EVENT,
         )
 
-        start.click(load_comparison, [prediction], [status, result, rows, observation, details, conditions, state, feedback, decision], **READ_EVENT)
-        decision.input(transfer_feedback, [state, decision], feedback, **READ_EVENT)
-        live.click(live_comparison, outputs=[live_status, live_rows, live_answer, live_conditions], **LIVE_EVENT)
+    def _workshop_submit(self, message: str, history: list, request: gr.Request):
+        try:
+            chat_payload(message, history)
+        except ValueError as exc:
+            yield gr.skip(), gr.skip(), gr.skip(), str(exc)
+            return
+        visible = [*history, {"role": "user", "content": message.strip()}]
+        yield visible, gr.skip(), gr.update(value="", interactive=False), "Strata verarbeitet die Anfrage …"
+        answer = ""
+        status = ""
+        for answer, status in self.fn(message, history, request):
+            displayed = [*visible, {"role": "assistant", "content": answer}] if answer else visible
+            yield displayed, gr.skip(), gr.skip(), status
+        if answer:
+            yield gr.skip(), displayed, gr.update(interactive=True), status
+        else:
+            yield history, gr.skip(), gr.update(value=message, interactive=True), status
+
+
+def build_strata_tab() -> None:
+    with gr.Tab("Strata", id="strata"):
+        with gr.Column(elem_classes=["lab-section"]):
+            intro("Passt Qwen4-35B-A3B auf eine einzelne RTX 3090? Und wenn ja, wie?",
+                  "Qwen4-35B-A3B hat rund 35 Milliarden Parameter, verwendet aber pro Token nur etwa 3 Milliarden. Das spart Rechenarbeit. Die übrigen Experten müssen trotzdem verfügbar bleiben, weil das Modell pro Token andere auswählt. Strata hält häufig benötigte Gewichte im Grafikspeicher und lagert andere aus. So kann eine Karte mit 24 GiB ein Modell ausführen, das nicht vollständig in ihren VRAM passen muss.")
+            gr.Markdown("### llama.cpp und Strata im Vergleich")
+            gr.Markdown("Lies zuerst den Startstatus. Wenn beide Varianten antworten, zeigt **Token/s**, wie schnell neuer Text entsteht. Die Zeit bis zum ersten Token sagt, wann die Antwort beginnt.")
+            with gr.Row():
+                start = primary("Lokale Messung anzeigen")
+            status = gr.Markdown(elem_classes=["lab-note"])
+            rows = table()
+            observation = gr.Markdown()
+            with gr.Accordion("Lokale Messbedingungen", open=False, visible=False) as details:
+                conditions = gr.Markdown()
+            with gr.Accordion("Externe Benchmarks: RTX 3090 und llama.cpp-Vergleich", open=True):
+                gr.Markdown(BENCHMARKS, elem_classes=["lab-table"])
+
+        with gr.Column(elem_classes=["lab-section"]):
+            gr.Markdown("### Qwen4 live ausprobieren\n\nDer Chat nutzt das bereits geladene Strata-Modell. Der Verlauf bleibt in deiner Sitzung. Bitte keine vertraulichen Daten eingeben.")
+            chat_status = gr.Markdown("Der Chat teilt sich die Live-Warteschlange mit den anderen Messungen.", elem_classes=["lab-note"])
+            WorkshopChat(
+                chat_reply, chatbot=gr.Chatbot(height=265, layout="bubble", buttons=[],
+                                               allow_tags=False, placeholder="Schreib eine Nachricht, um Qwen4 auszuprobieren."),
+                textbox=gr.Textbox(placeholder="Nachricht an Qwen4", max_length=800, label="Nachricht an Qwen4",
+                                   submit_btn="Senden", stop_btn=False),
+                additional_outputs=[chat_status], autofocus=False,
+                analytics_enabled=False, fill_height=False, save_history=False,
+            )
+
+        context(
+            "Der Router eines **Mixture-of-Experts-Modells** wählt für jedes Token passende Spezialisten. Strata hält häufig genutzte Experten auf der GPU und kann andere aus dem Hauptspeicher nachladen. So müssen nicht alle Gewichte gleichzeitig im VRAM liegen. Das Nachladen kostet Zeit: Neben freiem VRAM zählen daher **genug RAM und die Geschwindigkeit der Verbindung zur GPU**. Bei Qwen4 braucht auch eine separate Nachschlagetabelle Platz; je nach Aufbau wird sie aus RAM oder von der SSD gelesen. Plane **SSD-Platz für Modell und Zusatzdateien** ein. Muss der Rechner während der Ausgabe häufig von der SSD lesen, kann das Tempo sinken.\n\n"
+            "**Quantisierung** speichert Gewichte mit weniger Bits. Das senkt den Speicherbedarf, kann aber die Antworten verändern. Gewichte auszulagern ist ein anderer Hebel: So kannst du je nach Rechner eine weniger stark quantisierte Variante nutzen.",
+            "Optimierte Inferenz-Engines können größere Modelle auf begrenzter GPU-Hardware nutzbar machen, ohne für den VRAM allein besonders stark quantisieren zu müssen. Plane RAM und SSD mit ein und prüfe Tempo und Antwortqualität auf deinen eigenen Aufgaben.",
+            "- [Wie Strata funktioniert](https://github.com/Niko1221/Strata/blob/main/docs/HOW_IT_WORKS.md) · Platzierung und Ablauf der Inferenz.\n"
+            "- [Qwen4-Modellkarte für Strata](https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata) · Modellpakete, Zusatzdateien und Quantisierungsvergleich.",
+        )
+        start.click(load_comparison, outputs=[status, rows, observation, details, conditions], **READ_EVENT)

@@ -123,6 +123,20 @@ def is_moe_reference(run):
     return False
 
 
+def chat_messages(body):
+    messages = body.get("messages")
+    if not isinstance(messages, list) or not 1 <= len(messages) <= 7 or len(messages) % 2 == 0:
+        raise LabError("Eine Textnachricht mit optionalem Chatverlauf wird erwartet.")
+    clean = []
+    for index, item in enumerate(messages):
+        role = "assistant" if index % 2 else "user"
+        text = item.get("content") if isinstance(item, dict) else None
+        if not isinstance(text, str) or not text.strip() or item.get("role") != role or (role == "user" and len(text.strip()) > 800):
+            raise LabError("Nur Chattext wird unterstützt (max. 800 Zeichen je Benutzernachricht).")
+        clean.append({"role": role, "content": text.strip()})
+    return clean
+
+
 def note(emit, logs, event):
     logs.append(json.dumps(event, ensure_ascii=False))
     emit(event)
@@ -233,6 +247,16 @@ class LabHandler(Handler):
                         emit({"kind": "started", "queue": slot, "task_id": task["id"]})
                         run = execute_kv(task, emit)
                         emit({"kind": "run", "run": run})
+
+                self.stream(action)
+            elif route == "/api/moe/chat":
+                messages = chat_messages(body)
+
+                def action(emit):
+                    with LANES["moe"].enter(emit):
+                        emit({"kind": "started"})
+                        result = MOE_BACKEND.run({"max_output_tokens": 384}, emit, messages=messages)
+                        emit({"kind": "result", **result})
 
                 self.stream(action)
             elif route == "/api/moe":

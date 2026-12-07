@@ -219,13 +219,13 @@ class StrataBackend:
         except (OSError, ValueError, json.JSONDecodeError):
             return None
 
-    def run(self, task, emit=None):
+    def run(self, task, emit=None, *, messages=None):
         info = self.status()
         if not info.get("available"):
             raise LabError("Strata ist nicht erreichbar: " + info.get("detail", "Status unbekannt."), 503)
         payload = {
             "model": info.get("model") or self.model,
-            "messages": [{"role": "user", "content": task["prompt"]}],
+            "messages": messages if messages is not None else [{"role": "user", "content": task["prompt"]}],
             "temperature": float(os.getenv("LAB_MOE_TEMPERATURE", "0")),
             "top_p": float(os.getenv("LAB_MOE_TOP_P", "1")),
             "max_tokens": int(task.get("max_output_tokens", 384)),
@@ -281,6 +281,8 @@ class StrataBackend:
                     if content:
                         text.append(content)
                         chunks += 1
+                        if messages is not None and emit:
+                            emit({"kind": "text", "delta": content})
                     if reasoning:
                         thought.append(reasoning)
         total = clock() - started
@@ -298,7 +300,13 @@ class StrataBackend:
             if completion_tokens and completion_tokens > 1 and total > ttft_seconds + 0.001
             else None
         )
-        answer = "".join(text).strip() or "".join(thought).strip()
+        answer = "".join(text).strip()
+        if messages is not None:
+            if not answer:
+                raise LabError("Das Modell hat keine sichtbare Antwort geliefert.")
+            return {"status": "truncated" if finish_reason == "length" else "complete",
+                    "answer": answer, "decode_tps": decode_tps if token_source == "usage" else None}
+        answer = answer or "".join(thought).strip()
         metrics = self._metrics()
         result = {
             "task_id": task["id"],

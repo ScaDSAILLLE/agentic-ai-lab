@@ -32,6 +32,10 @@ def run_moe(task_id: str, job: Job) -> Iterator[dict]:
     yield from GATEWAY.stream("/api/moe", {"task_id": task_id}, job, MOE_TIMEOUT)
 
 
+def run_chat(messages: list[dict], job: Job) -> Iterator[dict]:
+    yield from GATEWAY.stream("/api/moe/chat", {"messages": messages}, job, MOE_TIMEOUT)
+
+
 def _tts_one(engine: str, text: str, mode: str, job: Job) -> dict:
     requested = time.perf_counter()
     chunks: list[bytes] = []

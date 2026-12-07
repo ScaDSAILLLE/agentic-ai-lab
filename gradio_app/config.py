@@ -32,7 +32,8 @@ READ_TIMEOUT: int = _env_int("LAB_GATEWAY_READ_TIMEOUT", 30)
 
 GRADIO_SERVER_NAME: str = _env_str("GRADIO_SERVER_NAME", "127.0.0.1")
 GRADIO_SERVER_PORT: int = _env_int("GRADIO_SERVER_PORT", 7860)
-QUEUE_SIZE: int = _env_int("LAB_GRADIO_QUEUE_SIZE", 8)
+AUDIO_CACHE = (300, 3600)  # Clean generated audio every 5 minutes, after one hour.
+QUEUE_SIZE: int = max(1, min(5, _env_int("LAB_GRADIO_QUEUE_SIZE", 5)))
 
 AUDIO_DIR: Path = APP_ROOT / "runtime_data" / "audio"
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
