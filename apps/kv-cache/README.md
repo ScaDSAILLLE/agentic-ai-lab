@@ -1,9 +1,42 @@
-# Prefix-Caching
+# TriAttention · KV-Budget
 
-Die [Windows-Anleitung](../../docs/windows.md) startet diesen Backend-Dienst auf Port 8081. Der Browser öffnet `/kv-cache/`. Legt für einen Live-Vergleich vor dem Meetup eine Kontextlänge fest, die einen sichtbaren Prefill-Unterschied bringt und auch unter Last in die Zeit passt.
+Die Station vergleicht Qwen3-8B mit **Full Attention** und **einer TriAttention-Konfiguration mit 2.048 KV-Einträgen**. Der Live-Runner läuft unter Linux/WSL2 und wird vom Gateway über `LAB_KV_RUNNER_URL` angesprochen. Die Station zeigt den Eviction-Verlauf; ein Vergleich zweier TriAttention-Budgets wäre eine Budget-Optimierung, nicht die Demonstration des Mechanismus.
 
-Die Station synthetisiert ein festes Handbuch und kürzt es mit dem Backend-Tokenizer auf die gewählte Länge. Der Zielprompt wird für beide Läufe als dieselbe Tokenfolge gesendet. Ein zweiter Prompt mit anderer Frage füllt zuvor den Slot des Warm-Laufs. Die eigene Request-ID pro Messpaar hält verschiedene Durchgänge auseinander. Der Server verwendet einen Slot; die Warteschlange hält jeweils das ganze Messpaar zusammen. Der RAM-Prompt-Cache und die Wiederverwendung über KV-Shifting sind im Launcher deaktiviert.
+## Adaptervertrag
 
-Priming, Slot-Erase und Wartezeit liegen außerhalb der angezeigten Modellmessungen. Die Prefix-Länge stammt aus dem Tokenvergleich, Cache-Treffer und Prefill aus dem Backend. Die Timeline startet mit dem Aufruf des Inferenz-Endpoints. Mit „Messdaten als JSON“ könnt ihr die zwei Layouts und mehrere Wiederholungen im eigenen Browser vergleichen.
+Der Runner stellt bereit:
 
-**Erwartung zur Gegenprobe:** Steht die wechselnde ID vor dem Handbuch, endet der gemeinsame Prefix früh. Die Handbuch-Tokens müssen beim Zielrequest erneut verarbeitet werden.
+- `GET /health` → `{"ok": true, "model": "Qwen3-8B", "detail": …}`
+- `POST /run` mit `{"task": {…}, "variant": {"id": "full|2048", "method": "fullkv|triattention", "budget_tokens": null|2048}}`
+
+Die Antwort enthält Status, Prompt-/Ausgabelänge, Decode-Rate, KV-Einheit, Peak-Belegung, Evictions, den Eviction-Verlauf (`events`), Zeitreihe, Antwort und Fehler. Die App zeigt Budget, tatsächliche Belegung und jeden Eingriff getrennt. Prefix-Reuse ist ausgeschaltet; das Budget zählt Prompt und Ausgabe.
+
+## Aufgaben
+
+`workshop_tasks.py` fixiert zwei AIME25-Aufgaben aus demselben Split: eine kurze Kontrolle (`aime25-01`) und eine lange Generierung (`aime25-11`). Beide Varianten verwenden denselben Prompt und dieselben Samplingbedingungen. Ein einzelner Lauf ist kein Trefferquoten-Nachweis.
+
+## Aufzeichnung
+
+Ein verifizierter Lauf liegt als Messpaket unter `runs/kv/<run_id>/`:
+
+```text
+manifest.json   Zeitpunkt, Hardware, Engine, Commit, Sampling, Aufgaben, Status
+results.json    Ergebnis je Aufgabe und Variante
+series.json     KV-Belegung über generierte Tokens
+logs.txt        relevante Backend-Ausgaben
+```
+
+`runs/` ist gitignored. Die UI lädt den neuesten Lauf. Fehlt er, wird eine Testvorschau aus `fixtures/kv/` angeboten und klar als nicht referenzfähig markiert.
+
+## Live starten
+
+```bash
+./scripts/start-triattention-wsl.sh
+LAB_OMNI_DISABLED=1 ./scripts/start-lab-wsl.sh
+```
+
+Der Runner startet vLLM pro Variante isoliert auf GPU 0. OmniVoice muss für diesen Block pausiert bleiben; danach `./scripts/start-lab-wsl.sh` ohne `LAB_OMNI_DISABLED` ausführen. Der Live-Runner nutzt vLLM 0.18.0, den TriAttention-Commit aus dem Startskript und die modellspezifische AIME25-Kalibrierung.
+
+## Grenzen
+
+Fehlende Zeitreihen oder Eviction-Zahlen bleiben leer. Vorreservierter VRAM ist keine Cache-Belegung. Der Paper-Wert (40,8 % bei 3.072, 32,9 % bei 2.048) ist keine lokale Messung. Die X-Position der Evictions wird aus dem Scheduler-Schritt abgeleitet; die Entfernt-Zahlen stammen direkt aus dem Backend-Log.

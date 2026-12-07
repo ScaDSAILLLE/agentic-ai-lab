@@ -1,27 +1,28 @@
 # Quellen
 
-## Prefix-Caching
+## TriAttention und KV-Cache
 
-- [llama.cpp · Server-API und Slot-Kontrolle](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)
-- [vLLM · Automatic Prefix Caching, ausführbares Beispiel](https://docs.vllm.ai/en/stable/examples/features/automatic_prefix_caching/)
-- Kwon et al., [Efficient Memory Management for Large Language Model Serving with PagedAttention](https://arxiv.org/abs/2309.06180), SOSP 2023.
-- Zheng et al., [SGLang: Efficient Execution of Structured Language Model Programs](https://arxiv.org/abs/2312.07104), mit RadixAttention.
+- [TriAttention · Projektseite](https://weianmao.github.io/tri-attention-project-page/)
+- [TriAttention · Paper](https://arxiv.org/abs/2604.04921)
+- [TriAttention · Implementierung und Ergebnistabellen](https://github.com/WeianMao/triattention)
+- [TriAttention · Reproduktion](https://github.com/WeianMao/triattention/blob/main/docs/reproduction.md)
+- [MathArena · AIME 2025](https://huggingface.co/datasets/MathArena/aime_2025)
+- Kwon et al., [PagedAttention](https://arxiv.org/abs/2309.06180), SOSP 2023.
+- Zheng et al., [SGLang / RadixAttention](https://arxiv.org/abs/2312.07104).
 
-## Expert-Offload und Strata
+## Strata und Qwen4
 
 - [Niko1221/Strata · Projekt](https://github.com/Niko1221/Strata)
+- [Strata 0.2.26 · Tests auf RTX 3090](https://github.com/Niko1221/Strata/releases/tag/v0.2.26)
+- [Strata 0.2.28 · Installer](https://github.com/Niko1221/Strata/releases/tag/v0.2.28)
+- [Strata · Launcher-Dokumentation](https://github.com/Niko1221/Strata/blob/v0.2.26/docs/TERMINAL_LAUNCH.md)
 - [Strata · Modelle und Voraussetzungen](https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md)
-- [Strata · technische Details und Expert-Profile](https://github.com/Niko1221/Strata/blob/main/docs/DETAILS.md)
-- [Strata · empfohlenes Video](https://www.youtube.com/watch?v=_QfCPDQx4mA)
-- [llama.cpp · MoE-Cache](https://github.com/ggml-org/llama.cpp/blob/master/docs/moe-cache.md)
-- [llama.cpp · MoE-Cache-Tuning und Routing-Replay](https://github.com/ggml-org/llama.cpp/blob/master/scripts/moe-cache-tune.py)
-- [MoE-Infinity: Offloading-Efficient MoE Model Serving](https://arxiv.org/abs/2401.14361), mit [Code](https://github.com/EfficientMoE/MoE-Infinity).
-- Kamahori et al., [Fiddler: CPU-GPU Orchestration for Fast Inference of Mixture-of-Experts Models](https://arxiv.org/abs/2402.07033).
-- [Qwen3 Technical Report](https://arxiv.org/abs/2505.09388).
+- [Qwen4-35B-A3B · Strata-Modellkarte](https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata)
+- [MoE-Infinity](https://arxiv.org/abs/2401.14361), [Fiddler](https://arxiv.org/abs/2402.07033).
 
 ## Sprachausgabe
 
 - [Sopro v2 Turbo · Code und Referenzvorbereitung](https://github.com/samuel-vitorino/sopro)
-- [Halo Research · Sopro v2, Architektur und Evaluation](https://research.haloneuro.ai/posts/sopro-v2)
-- [OmniVoice · Code](https://github.com/k2-fsa/OmniVoice), [Model Card](https://huggingface.co/k2-fsa/OmniVoice) und [Paper](https://arxiv.org/abs/2604.00688).
-- [PyTorch · offizielle CPU- und CUDA-Wheels](https://pytorch.org/get-started/previous-versions/).
+- [Halo Research · Sopro v2](https://research.haloneuro.ai/posts/sopro-v2)
+- [OmniVoice · Code](https://github.com/k2-fsa/OmniVoice), [Model Card](https://huggingface.co/k2-fsa/OmniVoice), [Paper](https://arxiv.org/abs/2604.00688).
+- [PyTorch · offizielle CPU-/CUDA-Wheels](https://pytorch.org/get-started/previous-versions/).

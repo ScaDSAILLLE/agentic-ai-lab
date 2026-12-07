@@ -1,52 +1,79 @@
-# Moderation und Messprotokoll
+# Agentic AI Performance Lab – Workshop-Konzept
 
-## Performance Deep Dive · 17:15–17:45 Uhr
+Der persönliche KI-Assistent verbindet Arbeitsschritte, Werkzeuge und Sprache. Im Lab werden drei Entscheidungen untersucht. Jede Station zeigt Mechanismus, Messung, Grenzen und eine Entscheidungsregel. Der Windows-Betrieb steht in [windows.md](windows.md); auf diesem Rechner läuft Strata im WSL2-Linux-Pfad nach [setup-strata-wsl.md](setup-strata-wsl.md).
 
-| Minuten | Ablauf | Ergebnis |
+## Ablauf
+
+Der Performanceblock ist auf 30 Minuten ausgelegt. Eine Person bedient den Versuch, eine zweite liest Messwerte und formuliert die Entscheidung.
+
+| Zeit | Aufgabe | Ergebnis |
 |---|---|---|
-| 0–4 | Matthias' System einordnen. Eine konkrete Agenten-Aufgabe zeigen, Vorhersage zum Prefix und zum Expert-Cache abfragen. | Alle Gruppen kennen die beiden Entscheidungen. |
-| 4–12 | KV-Paar messen. Die Request-ID verschieben und das Paar wiederholen. | Jede Gruppe kann die Veränderung vor dem ersten Text an wiederverwendeten Tokens erklären. |
-| 12–20 | MoE-Station. Unter einem VRAM-Budget eine Konfiguration auswählen, Aufgabe wechseln und die Wahl überprüfen. | Jede Gruppe nennt eine Speicher-/Latenz-Abwägung und eine Grenze des Replays. |
-| 20–27 | Zwei Gruppen vergleichen ihre Ergebnisse. An Matthias' Promptstruktur und echte Strata-Modellunterstützung anknüpfen. | Entscheidungen lassen sich auf das vorgestellte System übertragen. |
-| 27–30 | Puffer und Überleitung zur offenen Diskussion. | Offene Fragen sammeln. |
+| 0–4 min | Assistenzlauf mit längerer Generierung einordnen. | Erwartung zum Cache-Budget und zur Gewichtsplatzierung. |
+| 4–14 min | Full Attention mit TriAttention vergleichen; eine Gruppe startet live, weitere werten die Aufzeichnung aus. | Eviction-Verlauf mit Messwert und Endantwort begründen. |
+| 14–24 min | GPU-only-Probe auswerten, Strata-Lauf starten, Platzierung lesen. | Erklären, welche Daten wohin passen und was das für die Latenz bedeutet. |
+| 24–30 min | Zwei Gruppen stellen Entscheidung und offene Frage vor. | Ergebnisse auf einen längeren Assistenzlauf übertragen. |
 
-TTS eignet sich für den Voice-Block um 16:15 Uhr oder für die offene Diskussion. Gebt für ein TTS-Experiment etwa sechs Minuten. In Zweiergruppen geht eine Person an Tastatur und Kopfhörer, die andere liest Timings und Ressourcenwerte.
+Voice-Block: etwa sechs Minuten pro Gruppe. Ohne eGPU laufen Voice und Text nacheinander. Der Live-Lauf ist auf eine GPU und eine Konfiguration begrenzt; weitere Gruppen nutzen dieselbe Aufzeichnung.
 
-## Versuchskarten
+## KV-Cache · Welche Teile der Generierung bleiben verfügbar?
 
-### KV · verspätete Request-ID
+Qwen3-8B generiert Token für Token. Der KV-Cache wächst mit. Full Attention behält jeden Eintrag; TriAttention bewertet Keys nach ihrer erwarteten Wichtigkeit und hält den Cache bei 2.048 Einträgen. Prefix-Reuse ist für diesen Versuch ausgeschaltet.
 
-1. Schätzt für ein Handbuch mit 8.192 Tokens den wiederverwendbaren Anteil.
-2. Sucht im A/B-Paar den Unterschied bei erstem Text, Prefill und Decode.
-3. Bewegt die Request-ID nach vorn. Sagt voraus, wie sich der farbige Balken und die Zahl der Cache-Tokens ändern. Wiederholt die Messung mit gleicher Länge.
-4. Übertragt das Ergebnis auf einen Prompt mit Agentenrolle, statischer Werkzeugbeschreibung und pro Request wechselnden Metadaten.
+| Teilaufgabe | Handlung | Messwert |
+|---|---|---|
+| Budget vorhersagen | Kurze Kontrolle und lange Aufgabe wählen; erste Eviction schätzen. | Prompt-/Ausgabelänge, Budget, erste Eviction. |
+| Zwei Läufe vergleichen | Full Attention und TriAttention (2.048) übereinanderlegen; Eviction-Verlauf und Endantwort prüfen. | KV-Belegung, Decode-Tokens/s, Evictions, Richtigkeit, Abbruch. |
+| Budget begründen | Entscheiden, ob 2.048 Einträge für den Assistenzlauf reichen. | Ein Lauf ist kein Trefferquoten-Nachweis; dafür mehrere Aufgaben nötig. |
 
-### MoE · Speicherbudget
+Darstellung: Full Attention als ungebremste Referenz, TriAttention als zweite Kurve; X-Achse generierte Tokens, Y-Achse gehaltene KV-Einträge; Budget, Eviction-Punkte und die gesparte Fläche markiert. Der Eviction-Verlauf listet Vorher, Nachher und Entfernt je Eingriff. Fehlende Telemetrie bleibt leer und wird als „vom Backend nicht geliefert“ beschriftet. Vorreservierter VRAM ist keine Cache-Belegung.
 
-1. Wählt „Betriebsanleitung“ und 4 GiB für den Expert-Cache. Vergleicht LRU und das vorgeladene Profil.
-2. Wechselt zu „Code“. Erklärt den Unterschied anhand des geänderten Zugriffsprofils.
-3. Wählt für eure 3090 aus den aufgezeichneten A/B/C-Läufen eine Platzierung unter einem VRAM-Limit. Vergleicht mit der aktuellen Live-Konfiguration.
-4. Nennt eine Strata-Funktion, die im echten System über das Replay hinausgeht, etwa einen adaptiven Expertentausch oder die Wahl des RAM-/Dateipfads.
+Paper: Bei 3.072 KV-Tokens 40,8 % auf AIME25 und 2,5× Durchsatz bei gleicher Trefferquote; bei 2.048 Tokens 32,9 %. Paper-Werte und lokale Decode-Raten werden getrennt beschriftet. [Projektseite](https://weianmao.github.io/tri-attention-project-page/) · [Paper](https://arxiv.org/abs/2604.04921) · [Implementierung](https://github.com/WeianMao/triattention)
 
-### TTS · erster Ton
+## MoE · Was passt auf eine RTX 3090?
 
-1. Startet die längere Durchsage mit Sopro-Streaming und OmniVoice gleichzeitig. Wählt eine Engine für direkte Wiedergabe.
-2. Startet den gleichen Text mit dem Sopro-Dateimodus. Schaut auf den ersten Block im Browser, Gesamtsynthese und Real-Time Factor.
-3. Hört beide WAV-Ausgaben nacheinander an. Vergleicht die Verständlichkeit der Zahlen und Abkürzungen.
-4. Entscheidet, für welchen Anwendungsfall die geringere Startwartezeit relevant ist und für welchen die vollständige Ausgabe reicht.
+Qwen4-35B-A3B aktiviert pro Token nur einen Teil der Parameter. Die Laufzeit muss die benötigten Experten trotzdem verfügbar machen. Strata kann Gewichte zwischen GPU und Host platzieren.
 
-## Messregeln
+| Teilaufgabe | Handlung | Messwert |
+|---|---|---|
+| Speicherbedarf | Dasselbe GGUF-Profil prüfen, das in beiden Engines läuft. | Gewichte, PLE-Tabelle, Kontext-/Laufzeitbedarf. Dateigröße ist keine GPU-Belegung. |
+| Startversuch | Aufgezeichnete GPU-only-Probe öffnen, vorbereiteten Strata-Lauf starten. | Startstatus, GPU-VRAM, Host-RAM, Platzierung, Fehlerphase. |
+| Betrieb abwägen | Nur bei zwei erfolgreichen Läufen Start und Decode vergleichen. | Auslagerung schafft Platz; die Latenzkosten stehen in der Messung. |
 
-- Ein Versuchsblock verwendet denselben Host, dieselbe Engine-Version, Modellrevision und Quantisierung. Schreibt Kontext, Threads, GPU und relevante Flags auf. A/B-Reihenfolge bei der Probe wechseln, soweit der Versuchsaufbau es zulässt.
-- KV misst Serveranfrage bis zum ersten sichtbaren Text und getrennt Prefill und Decode. Vor jedem Teilversuch wird der Slot geleert. Der Warm-Run wird mit einer anderen Frage im selben Slot vorbereitet. Die Prime-Anfrage liegt außerhalb der Messzeit.
-- MoE verwendet dieselbe Karte für A/B/C. Interpretiert B und C als kontrollierten Cache-Vergleich. Haltet Layer-Offload, Sampling, Cache-Miss-CPU-Anteil und kurze Ausgabelänge fest. Zeichnet nach Warm-up fünf Läufe je Aufgabe und Modus auf und betrachtet Median und Spanne. Weist Geräte-VRAM als solchen aus.
-- TTS erfasst Warm-Run-Synthese und RTF im Worker. Der Browser misst den ersten empfangenen Audioblock ab Anfragestart inklusive Warteschlange und Netzwerk. Der geschätzte Wiedergabestart verwendet die geplante AudioContext-Zeit und den vom Browser gemeldeten Ausgabelatenzwert. Das ist keine Mikrofonmessung am Lautsprecher.
-- Ressourcenwerte für TTS beziehen sich auf den jeweiligen Worker. 100 % CPU entsprechen etwa einem voll ausgelasteten logischen Kern. RSS enthält den gesamten Prozessspeicher, CUDA-Tensorspeicher die aktuell von PyTorch belegten Tensoren. Wollt ihr GPU-Auslastung oder den gesamten VRAM dazulegen, nutzt `nvidia-smi` am Host und beschriftet die Werte als geräteweit.
-- Macht den Lasttest getrennt vom Referenzlauf. Sonst kann zum Beispiel die RAM-Last eines CPU-Offload-Jobs die TTS-Werte beeinflussen. Hebt Rohdaten auf und wählt für die Diskussion eine Messreihe, bei der Fehlversuche und Streuung erklärbar sind.
+A und B verwenden dieselbe Unsloth-UD-Q4_K_XL-GGUF; C ist die optionale Balanced-Demo mit eigener Quantisierung. Tabelle: exakt eine Zeile pro getesteter Kombination aus Backend, Modell und Platzierung. GPU- und Host-Werte mit Quelle und Zeitfenster. OOM, inkompatibler Loader oder fehlender Vergleichslauf: Durchsatz und Faktor bleiben leer. Balanced/Ultra sind eigene Pakete mit eigener Quantisierung. Der Live-Lauf nutzt eine vorbereitete Strata-Konfiguration; die GPU-only-Probe und A/B kommen aus echten Aufzeichnungen. [Strata 0.2.26](https://github.com/Niko1221/Strata/releases/tag/v0.2.26) · [Qwen4-Pakete](https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata)
 
-## Abnahme vor dem Meetup
+## TTS · Wann ist die Antwort hörbar?
 
-- KV-Paar für kurze und lange Kontexte mit früher und später Request-ID ausführen. Backend-Felder überprüfen. Bei später ID sollte ein Großteil des Handbuchs im Warm-Run als Cache-Hit sichtbar sein.
-- A/B/C auf derselben 3090 vorab aufnehmen. Ein Konfigurationswechsel startet den MoE-Server neu. Wenn A an der VRAM-Grenze scheitert, verwendet die B/C-Referenz und protokolliert A im Moderationsblatt als nicht verfügbar.
-- Sopro und OmniVoice einzeln und zusammen starten. Deutsche Referenz, Transkript, Streaming, WAV-Wiedergabe und beide TTS-Karten prüfen.
-- Fünf gleichzeitige Clients pro Station unter Veranstaltungslast testen. DNS-freie LAN-URL, Audio und Wartezeiten an echten Laptops prüfen. Warme Backends und Modelldateien vor Beginn bereithalten.
+Sopro läuft auf der CPU und kann streamen. OmniVoice läuft auf der GPU und liefert eine Datei. Beide bekommen denselben Text und dieselbe Referenzstimme.
+
+1. Sopro-Streaming und OmniVoice mit identischem Text starten. Ersten Audioblock und geschätzten Wiedergabestart vergleichen.
+2. Sopro im Dateimodus starten. Gesamtzeit und RTF mit demselben Modell vergleichen.
+3. Fertige WAV-Dateien anhören; „14:45 Uhr“, „S3“ und „128 Gigabyte“ prüfen. Für kurze Rückfragen und fertige Durchsagen je eine Betriebsart wählen und begründen.
+
+Die erste Audio-Nutzlast wird im Browser gemessen; der Wiedergabestart ist geschätzt; Synthesezeit und RTF kommen vom Worker. Warteschlange, Netzwerk, GPU-Konkurrenz und Ausgabelatenz getrennt nennen. [TTS-Anleitung](../apps/tts/README.md)
+
+## Umsetzung
+
+### Oberfläche
+
+- Startseite als Werkstattübersicht: Versuchsfrage, Bezug zum Assistenten, erste Aktion, Lernergebnis und tatsächlicher Zustand („Live verfügbar“, „Aufzeichnung vom …“, „Wartet auf GPU-Lauf“). Das Datum kommt aus der Messdatei.
+- Subtasks als Arbeitsblatt: Gegenstand, Begründung, Handlung und Messwert stehen zusammen. Jede Teilaufgabe hat eine primäre Aktion und einen sichtbaren Abschluss.
+- Messinstrumente: ruhige Typografie, kompakte Tabellen, sparsame Vergleichsfarben, lesbare Achsen, Datentabelle, Quelle am Wert. Auf schmalen Bildschirmen Aufgabe, Aktion und Ergebnis untereinander. Fokus und Statusmeldungen sichtbar halten.
+- Texte aus dem Experiment: sachlich, direkt, auch „kein Unterschied in diesem Lauf“ erlaubt. Auf der MoE-Seite hat die reale Platzierung Vorrang; Routing-Replay bleibt ein eigener Vertiefungsschritt mit Datenherkunft.
+
+### Technik
+
+- `backends.TriAttentionBackend` spricht den Runner unter `LAB_KV_RUNNER_URL` an (`/health`, `/run`). Feste Aufgaben-IDs, Profile `full` und `2048`; Prefix-Reuse aus; Budget, Belegung und Eviction-Verlauf getrennt.
+- `backends.StrataBackend` spricht die lokale OpenAI-kompatible Strata-API an. Live nur, wenn Health, Modell-ID und Platzierung passen. Ein llama.cpp-Server mit Qwen3 wird abgewiesen.
+- `server.py` bietet `/api/status`, `/api/kv/data`, `/api/moe/data`, `POST /api/kv` mit `{task_id}` und `POST /api/moe` mit `{task_id}`. TTS-Routen bleiben.
+- Pro Station ein aktiver Lauf, begrenzte Warteschlange, sichtbare Position, Timeout und Fehler. Belegte Station: Aufzeichnung direkt öffnen. Browser sendet nur Aufgaben-/Profil-IDs.
+- Messpakete unter `runs/` mit `manifest.json`, `results.json`, optional `series.json`, `logs.txt`. Manifest: Zeitpunkt, Hardware/GPU, Treiber/Build, Modellrevision/Quantisierung, Sampling, Kontext, Ein-/Ausgabelänge, Parallelität, Modus, Einheiten, Quelle, Status. Live, Aufzeichnung und Paper visuell trennen.
+- Vorschau-Fixtures liegen unter `fixtures/`, sind `kind: "preview"` und niemals referenzfähig. Testdaten nur für UI und Tests.
+- Keine festen Zeitangaben in den Stations-UI; die Zeitplanung bleibt in dieser Facilitator-Doku.
+
+## Abnahme
+
+- Pro Station: Eine Person erklärt ohne Einweisung, was verglichen wird, führt die erste Aktion aus und findet den Messwert.
+- KV mit langer Aufgabe auf verifiziertem Backend; echte Evictions im 2.048-Profil; die kurze Kontrolle bleibt als optionale Gegenprobe; Aufzeichnung bleibt bei deaktiviertem Backend bedienbar.
+- Strata auf genau einer 3090; GPU-only als Erfolg, OOM oder Inkompatibilität dokumentiert; jeder Wert ist auf Lauf/Quelle zurückführbar.
+- TTS mit zwei echten Browsern, Streaming, Batch und Kopfhörern; fünf Clients separat; GPU-Wechsel und Offline-Betrieb geprobt.
+- Ohne bestätigten Hardwarelauf bleibt die Station „Aufzeichnung“. API-Mock belegt die App-Integration, nicht die Workshop-Messwerte.

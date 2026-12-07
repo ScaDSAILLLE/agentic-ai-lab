@@ -3,43 +3,211 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>KV-Cache · Agentic AI Performance Lab</title>
+  <title>TriAttention · KV-Budget · Agentic AI Performance Lab</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23123f35'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Georgia,serif' font-size='34' font-weight='bold' fill='%23c99a3f'%3ES%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/assets/styles.css">
-  <script type="module" src="./app.js"></script>
 </head>
 <body>
-<header><div class="wrap header-inner">
-  <a class="brand" href="/">ScaDS.AI · Performance Lab</a>
-  <nav aria-label="Stationen"><a aria-current="page" href="/kv-cache/">KV-Cache</a><a href="/moe-strata/">MoE &amp; Strata</a><a href="/tts/">TTS</a></nav>
-</div></header>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark">ScaDS</span>
+      <span class="brand-text"><strong>ScaDS.AI</strong><small>Agentic AI Performance Lab</small></span>
+    </a>
+    <nav class="site-nav" aria-label="Stationen">
+      <a href="/">Übersicht</a>
+      <a aria-current="page" href="/kv-cache/">1 · TriAttention</a>
+      <a href="/moe-strata/">2 · Strata</a>
+      <a href="/tts/">3 · TTS</a>
+    </nav>
+  </div>
+</header>
+
 <main class="wrap">
-  <h1>Ein Handbuch, zwei Fragen</h1>
-  <p class="lead">Zwei Agenten verwenden dasselbe Handbuch. Sagt voraus, wie viele Tokens sie gemeinsam nutzen können, und verschiebt anschließend die wechselnde Request-ID.</p>
-  <section class="panel">
-    <div class="stage-header"><h2>Versuch starten</h2><span class="stamp" id="kv-health"></span></div>
-    <form id="kv-form" class="controls">
-      <label>Handbuch<select id="length"><option value="4096">4.096 Tokens</option><option value="8192" selected>8.192 Tokens</option><option value="12000">12.000 Tokens</option></select></label>
-      <label>Request-ID<select id="placement"><option value="late">Nach dem Handbuch</option><option value="early">Vor dem Handbuch</option></select></label>
-      <label>Reihenfolge<select id="order"><option value="cold-first">Erst ohne Wiederverwendung</option><option value="warm-first">Erst mit Wiederverwendung</option></select></label>
-      <button class="primary" id="start" type="submit">A/B messen</button>
-    </form>
-    <p class="status" id="status" role="status"></p>
-  </section>
-  <section id="results" class="panel" hidden>
-    <div class="stage-header"><h2>Antwortzeit</h2><span class="stamp">Live gemessen</span></div>
-    <p id="prefix"></p>
-    <div id="timeline" role="img"></div>
-    <div class="legend"><span><i class="swatch alt"></i>Anfrage bis zum ersten Text</span><span><i class="swatch neutral"></i>Erster Text bis Abschluss</span></div>
-    <div class="table-wrap">
-      <table><thead><tr><th>Lauf</th><th>Cache-Tokens</th><th>Neu berechnet</th><th>Prefill</th><th>Decode</th></tr></thead><tbody id="metrics"></tbody></table>
+  <section class="hero">
+    <div>
+      <p class="eyebrow">Station 01 · KV-Cache · Qwen3-8B</p>
+      <h1>Welche Teile der Generierung bleiben verfügbar?</h1>
+      <p class="lede">Mit jedem generierten Token wächst der KV-Cache. Full Attention behält alles. TriAttention hält höchstens 2.048 Einträge und verwirft bei Bedarf die unwichtigeren Keys. Du siehst an der Kurve, wann eingegriffen wird — und was die Endantwort kostet.</p>
+      <div class="hero-actions">
+        <a class="button primary" href="#messung">Messung öffnen</a>
+        <a class="button" href="#arbeitsblatt">Arbeitsblatt lesen</a>
+      </div>
     </div>
-    <details><summary>Modellausgaben ansehen</summary><pre id="answers"></pre></details>
+    <aside class="fact-card">
+      <p class="fact-label">Dein Abschluss</p>
+      <p>Beobachte, ab wann das Budget greift und wie die Cache-Kurve nach jeder Eviction zurückfällt. Entscheide, ob die Einsparung für einen längeren Assistenzlauf reicht.</p>
+      <p class="fact-meta"><span id="kv-live-state">Live-Zustand wird geladen …</span></p>
+    </aside>
   </section>
-  <section class="panel" id="history" hidden>
-    <h2>Messpaare dieser Sitzung</h2>
-    <div class="table-wrap"><table><thead><tr><th>Request-ID</th><th>Kontext</th><th>Cache-Tokens</th><th>Erster Text ohne Cache</th><th>Erster Text mit Cache</th></tr></thead><tbody id="runs"></tbody></table></div>
-    <button id="export" type="button">Messdaten als JSON</button>
+
+  <div id="preview-banner" class="preview-banner" hidden>
+    <strong>Testvorschau:</strong> Diese Werte stammen aus einem Fixture für UI und Tests, nicht aus einer Hardwaremessung. Für den Workshop eine verifizierte Aufzeichnung unter <code>runs/kv/</code> ablegen.
+  </div>
+
+  <section class="section" id="arbeitsblatt">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Arbeitsblatt</p>
+        <h2>Erst vorhersagen, dann Full Attention mit TriAttention vergleichen</h2>
+      </div>
+      <p>Die Aufgabe steht vor der Kurve. Jede Teilaufgabe nennt die Handlung und den Messwert, den du daneben liest.</p>
+    </div>
+    <div class="worksheet-grid">
+      <article class="worksheet-card">
+        <span class="worksheet-number">01 · Vorhersage</span>
+        <h3>Wann greift das Budget?</h3>
+        <p>Wähle die kurze Kontrolle und die lange Aufgabe. Schätze, ab welchem generierten Token Prompt plus Ausgabe die 2.048 Einträge überschreiten.</p>
+        <p class="readout"><strong>Das liest du ab:</strong> Prompt-Tokens, Ausgabetokens und den ersten Eviction-Punkt im TriAttention-Lauf.</p>
+      </article>
+      <article class="worksheet-card">
+        <span class="worksheet-number">02 · Vergleich</span>
+        <h3>Full Attention vs. TriAttention</h3>
+        <p>Vergleiche die ungebremste Full-Attention-Linie mit der TriAttention-Linie. An jeder Eviction fällt die Belegung zurück; die Lücke dazwischen ist der gesparte Cache.</p>
+        <p class="readout"><strong>Das liest du ab:</strong> belegte KV-Einträge, Eviction-Vorher/Nachher, Decode-Tokens/s, Antwortstatus und Richtigkeit.</p>
+      </article>
+      <article class="worksheet-card">
+        <span class="worksheet-number">03 · Entscheidung</span>
+        <h3>Budget begründen</h3>
+        <p>Entscheide, ob TriAttention mit 2.048 Einträgen für deinen Assistenzlauf reicht. Nenne einen Messwert und eine Grenze deiner Entscheidung.</p>
+        <p class="readout"><strong>Abschluss:</strong> „Ich wähle …, weil … bei … Tokens … und die Endantwort …“</p>
+      </article>
+    </div>
+    <div class="closing-rule"><strong>Grenze:</strong> Ein engeres Budget ist nicht automatisch besser. Wenn die Antwort Informationen verliert, ist die gesparte Cache-Belegung kein Erfolg.</div>
+  </section>
+
+  <section class="section" id="messung">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Messung</p>
+        <h2>Cache-Belegung, Eviction und Antwort</h2>
+      </div>
+      <p id="kv-source-note">Datenquelle wird geladen …</p>
+    </div>
+    <div class="panel">
+      <div class="toolbar">
+        <div class="control">
+          <label for="kv-task">Aufgabe</label>
+          <select id="kv-task"></select>
+          <p class="help" id="kv-task-help">Beide Varianten nutzen denselben Prompt und dieselbe Ausgabelänge.</p>
+        </div>
+        <div class="control">
+          <label for="kv-run">Live-Lauf</label>
+          <button id="kv-run" class="primary" type="button" disabled>Live-Lauf starten</button>
+          <p class="help" id="kv-live-note">Live-Zustand wird geprüft.</p>
+        </div>
+        <div class="control">
+          <label>Vorbereiteter Versuch</label>
+          <button id="kv-preview" class="secondary" type="button" hidden>Testvorschau laden</button>
+          <p class="help">Ohne Live-Backend bleibt die Aufzeichnung bedienbar.</p>
+        </div>
+      </div>
+
+      <p id="kv-message" class="status" role="status" aria-live="polite"></p>
+      <dl id="kv-run-meta" class="run-meta"></dl>
+      <div id="kv-kpis" class="kpi-grid"></div>
+
+      <div class="mechanism-strip" aria-label="Wie TriAttention den KV-Cache begrenzt">
+        <article><span>01</span><strong>Prompt und Ausgabe füllen den Cache</strong><p>Full Attention behält jeden KV-Eintrag. Die Kurve wächst mit jedem Token.</p></article>
+        <article><span>02</span><strong>Das Budget ist die Obergrenze</strong><p>2.048 Einträge sind die Kapazität, nicht die gemessene Belegung. TriAttention bewertet Keys nach ihrer erwarteten Wichtigkeit.</p></article>
+        <article><span>03</span><strong>Unwichtige Keys werden verworfen</strong><p>Erreicht der Cache das Budget, fällt die Belegung zurück. Jeder Punkt im Eviction-Verlauf ist ein solcher Eingriff.</p></article>
+      </div>
+
+      <div class="chart-shell">
+        <div id="kv-chart"></div>
+      </div>
+
+      <p class="chart-note">Die schraffierte Fläche ist der Cache, den TriAttention gegenüber Full Attention nicht weiter mitschleppt. Die X-Position der Evictions wird aus dem Scheduler-Schritt abgeleitet; Prompt- und Ausgabetokens stehen exakt in der Tabelle.</p>
+
+      <section class="evidence" aria-labelledby="kv-events-title">
+        <div class="section-head compact">
+          <div>
+            <p class="eyebrow">Eviction-Verlauf</p>
+            <h3 id="kv-events-title">Was TriAttention konkret entfernt</h3>
+          </div>
+          <p>Eine Zeile pro Eingriff. „Vorher → nachher“ zeigt die tatsächlich gehaltenen KV-Einträge aus dem Backend-Log.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th class="num">Ab Token</th><th class="num">Vorher</th><th class="num">Nachher</th><th class="num">Entfernt</th><th class="num">Blöcke</th><th>Grund</th></tr></thead>
+            <tbody id="kv-events"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Variante</th>
+              <th class="num">Budget</th>
+              <th class="num">Prompt</th>
+              <th class="num">Ausgabe</th>
+              <th class="num">Decode</th>
+              <th class="num" id="kv-peak-header">Peak KV</th>
+              <th class="num">Evictions</th>
+              <th>Status</th>
+              <th>Antwort</th>
+            </tr>
+          </thead>
+          <tbody id="kv-table"></tbody>
+        </table>
+      </div>
+
+      <div class="split" style="margin-top:1rem">
+        <div>
+          <h3>Was du abliest</h3>
+          <p id="kv-reading">Sobald eine Messung geladen ist, stehen hier die beobachteten Unterschiede.</p>
+          <details>
+            <summary>Aufgabentext und Referenz</summary>
+            <div id="kv-task-info" class="answer-text">Wird geladen …</div>
+          </details>
+        </div>
+        <aside id="kv-source" class="source-card"></aside>
+      </div>
+    </div>
+  </section>
+
+  <section class="section split">
+    <div>
+      <p class="eyebrow">Forschung einordnen</p>
+      <h2>Paper-Zahl und lokaler Lauf sind zwei Dinge</h2>
+      <div class="callout info">
+        <p>Qwen3-8B erzielte auf AIME25 bei <strong>3.072 KV-Tokens 40,8 %</strong> und bei <strong>2.048 Tokens 32,9 %</strong>; für 3.072 meldeten die Autor:innen <strong>2,5× Durchsatz</strong> bei gleicher Trefferquote. Das sind Paper-Werte, keine Messung dieser Workstation.</p>
+        <p>Die Station vergleicht bewusst <strong>Full Attention mit einer TriAttention-Konfiguration (2.048)</strong>. Ein Vergleich 3.072 gegen 2.048 wäre eine Suche nach dem besten Budget, nicht die Demonstration des Mechanismus. Der lokale Einzelanfrage-Decode ist keine Paper-Trefferquote.</p>
+      </div>
+    </div>
+    <aside class="callout">
+      <h3>Quellen</h3>
+      <ul class="copy-list">
+        <li><a href="https://weianmao.github.io/tri-attention-project-page/" target="_blank" rel="noreferrer">Projektseite</a></li>
+        <li><a href="https://arxiv.org/abs/2604.04921" target="_blank" rel="noreferrer">Paper</a></li>
+        <li><a href="https://github.com/WeianMao/triattention" target="_blank" rel="noreferrer">Implementierung und Ergebnistabellen</a></li>
+      </ul>
+    </aside>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Methode und Grenzen</p>
+        <h2>Was diese Station nicht zeigt</h2>
+      </div>
+    </div>
+    <div class="concept-grid">
+      <article class="concept"><span class="term">Zählweise</span><h3>Budget und Belegung getrennt</h3><p>Das Budget ist die konfigurierte Obergrenze. Die App zeigt daneben die tatsächlich gehaltenen KV-Einträge aus dem Backend. Vorreservierter Geräte-VRAM ist kein Cache-Hit.</p></article>
+      <article class="concept"><span class="term">Telemetrie</span><h3>Eviction heißt nicht automatisch Qualität</h3><p>Die Vorher-/Nachher-Werte kommen aus dem TriAttention-Log. Ob die Endantwort unter dem engeren Budget leidet, entscheidet die Aufgabe, nicht die gesparte Zeile.</p></article>
+      <article class="concept"><span class="term">Übertragung</span><h3>Prefix-Reuse ist aus</h3><p>Für diesen Versuch ist Prefix-Reuse deaktiviert. Die gezeigte Cache-Belegung ist TriAttention, nicht die Wiederverwendung eines früheren Prompts.</p></article>
+    </div>
   </section>
 </main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>ScaDS.AI · Agentic AI Performance Lab · 07. Dezember 2026</span>
+    <span>TriAttention · Qwen3-8B · RTX 3090</span>
+  </div>
+</footer>
+<script type="module" src="/kv-cache/app.js"></script>
 </body>
 </html>

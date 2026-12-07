@@ -1,0 +1,52 @@
+{
+  "schema": "lab.moe.run.v1",
+  "run_id": "preview-2026-12-06",
+  "title": "Testvorschau · Qwen4 auf einer RTX 3090",
+  "kind": "preview",
+  "origin": "fixture",
+  "reference_eligible": false,
+  "created_at": "2026-12-06T18:30:00+01:00",
+  "source": {
+    "adapter": "preview-fixture",
+    "hardware": "keine Hardwaremessung",
+    "engine": "Strata 0.2.28 / strata-q4-lite 0.1.75.1",
+    "model": "Qwen4-35B-A3B",
+    "quantization": "Balanced 22,64 GB · Ultra 28,08 GB",
+    "context": 8192,
+    "slots": 1,
+    "notes": "Testdaten. Nicht für Workshop-Entscheidungen verwenden."
+  },
+  "instrumentation": {
+    "gpu_source": "Preview-Fixture",
+    "host_source": "Preview-Fixture",
+    "comparison_rule": "Durchsatz nur bei erfolgreichem Lauf; sonst leer."
+  },
+  "tasks": [
+    {
+      "id": "assistant-brief",
+      "label": "Assistenzlauf · Leitstelle",
+      "prompt": "Du bist der lokale Assistent der Leitstelle. Ein Kollege meldet: 'Sensor B zeigt 23,7 Grad, die CPU-Auslastung liegt bei 64 Prozent, im Schichtjournal steht kein Eintrag.' Beschreibe in fünf Schritten, wie du die Meldung prüfst, welche Stelle du kontaktierst und was du dokumentierst. Antworte auf Deutsch und beginne direkt mit Schritt 1.",
+      "reference": "Bewertungsregel: fünf nachvollziehbare Schritte; Sensorwert und CPU-Last aufnehmen; Schichtjournal und Bereitschaft prüfen; Prüfziffer 4060 nennen; Zeit, Rolle, Beobachtung und Ergebnis dokumentieren.",
+      "max_output_tokens": 1024,
+      "evaluation": "qualitative"
+    }
+  ],
+  "placements": [
+    {
+      "id": "gpu-only",
+      "label": "A · GPU-only Referenz-Engine"
+    },
+    {
+      "id": "strata-balanced",
+      "label": "B · Strata Balanced"
+    },
+    {
+      "id": "strata-ultra",
+      "label": "C · Strata Ultra (optional)"
+    }
+  ],
+  "files": {
+    "results": "results.json",
+    "logs": "logs.txt"
+  }
+}

@@ -1,4 +1,4 @@
-"""One LAN entry point. Inference services listen on loopback or a configured host."""
+"""One LAN entry point for the workshop stations."""
 
 import argparse
 import json
@@ -6,45 +6,26 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
-from inference import MOE_PROMPTS, kv_pair, moe_run
+from backends import StrataBackend, TriAttentionBackend
+from runstore import RunStore, now_iso
 from runtime import Handler, LabError, Lane, get_json, relay
+from workshop_tasks import KV_TASKS, KV_VARIANTS, MOE_TASK, task_by_id
 
 ROOT = Path(__file__).resolve().parent
+RUNS = Path(os.getenv("LAB_RUNS_ROOT", str(ROOT / "runs"))).resolve()
 APPS = ("kv-cache", "moe-strata", "tts")
 MIME_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
-ENDPOINTS = {
-    "kv": os.getenv("LAB_KV_URL", "http://127.0.0.1:8081").rstrip("/"),
-    "moe": os.getenv("LAB_MOE_URL", "http://127.0.0.1:8082").rstrip("/"),
+TTS_ENDPOINTS = {
     "sopro": os.getenv("LAB_SOPRO_URL", "http://127.0.0.1:8091").rstrip("/"),
     "omnivoice": os.getenv("LAB_OMNI_URL", "http://127.0.0.1:8092").rstrip("/"),
 }
-LANES = {name: Lane() for name in ("kv", "moe")}
-LIVE_MODES = {"gpu": "A · GPU", "ram": "B · RAM", "cache": "C · Expert-Cache"}
-
-
-def optional_json(path, default):
-    try:
-        return json.loads(path.read_text(encoding="utf-8-sig"))
-    except FileNotFoundError:
-        return default
-
-
-def use_live(name, operation):
-    def run(emit):
-        with LANES[name].enter(emit):
-            operation(emit)
-    return run
-
-
-def health(name, url):
-    try:
-        value = get_json(url + "/health", timeout=1.5)
-        return name, value.get("status") == "ok"
-    except (OSError, ValueError):
-        return name, False
-
+KV_BACKEND = TriAttentionBackend()
+MOE_BACKEND = StrataBackend()
+KV_STORE = RunStore(RUNS / "kv", ROOT / "fixtures" / "kv")
+MOE_STORE = RunStore(RUNS / "moe", ROOT / "fixtures" / "moe")
+LANES = {"kv": Lane(capacity=4), "moe": Lane(capacity=4)}
 
 STATIC = {"/": ROOT / "web/index.html"}
 for app in APPS:
@@ -57,22 +38,159 @@ for asset in (ROOT / "web").glob("*"):
         STATIC[f"/assets/{asset.name}"] = asset
 
 
+def tts_status(name, url):
+    try:
+        value = get_json(url + "/health", timeout=1.5)
+        ok = value.get("status") == "ok"
+        return {
+            "ok": ok,
+            "mode": "live" if ok else "waiting",
+            "label": "Sopro" if name == "sopro" else "OmniVoice",
+            "detail": "Worker bereit." if ok else "Worker meldet nicht bereit.",
+        }
+    except (OSError, ValueError):
+        return {
+            "ok": False,
+            "mode": "waiting",
+            "label": "Sopro" if name == "sopro" else "OmniVoice",
+            "detail": "Nicht erreichbar.",
+        }
+
+
+def station_status(name):
+    if name == "kv":
+        backend = KV_BACKEND.status()
+        recording = KV_STORE.latest_measurement()
+        preview = KV_STORE.latest_preview()
+        mode = "live" if backend["available"] else ("recording" if recording else "waiting")
+        return {
+            **backend,
+            "ok": backend["available"],
+            "mode": mode,
+            "recording": KV_STORE.summary(recording),
+            "preview": KV_STORE.summary(preview),
+            "queue": LANES["kv"].snapshot(),
+        }
+    if name == "moe":
+        backend = MOE_BACKEND.status()
+        recording = MOE_STORE.latest_measurement()
+        preview = MOE_STORE.latest_preview()
+        mode = "live" if backend["available"] else ("recording" if recording else "waiting")
+        return {
+            **backend,
+            "ok": backend["available"],
+            "mode": mode,
+            "recording": MOE_STORE.summary(recording),
+            "preview": MOE_STORE.summary(preview),
+            "queue": LANES["moe"].snapshot(),
+        }
+    return tts_status(name, TTS_ENDPOINTS[name])
+
+
+def kv_data(task_id=None):
+    return {
+        "station": "kv",
+        "live": KV_BACKEND.status(),
+        "recording": KV_STORE.latest_measurement(task_id),
+        "preview": KV_STORE.latest_preview(),
+        "tasks": list(KV_TASKS),
+        "variants": list(KV_VARIANTS),
+        "queue": LANES["kv"].snapshot(),
+    }
+
+
+def moe_data():
+    return {
+        "station": "moe",
+        "live": MOE_BACKEND.status(),
+        "recording": MOE_STORE.latest_measurement(),
+        "preview": MOE_STORE.latest_preview(),
+        "tasks": [MOE_TASK],
+        "queue": LANES["moe"].snapshot(),
+    }
+
+
+def note(emit, logs, event):
+    logs.append(json.dumps(event, ensure_ascii=False))
+    emit(event)
+
+
+def execute_kv(task, emit):
+    logs = []
+    results = {task["id"]: {}}
+    series = {task["id"]: {}}
+    for variant in KV_VARIANTS:
+        note(emit, logs, {"kind": "variant_start", "variant_id": variant["id"], "label": variant["label"]})
+        result = KV_BACKEND.run(task, variant, lambda event: note(emit, logs, event))
+        series[task["id"]][variant["id"]] = result.pop("series", {})
+        results[task["id"]][variant["id"]] = result
+    manifest = {
+        "schema": "lab.kv.run.v1",
+        "run_id": now_iso().replace(":", "").replace("+", "-"),
+        "title": f"TriAttention · {task['label']}",
+        "kind": "measurement",
+        "origin": "live",
+        "mode": "live",
+        "parallelism": 1,
+        "reference_eligible": all(
+            item.get("status") == "complete" for item in results[task["id"]].values()
+        ),
+        "created_at": now_iso(),
+        "source": KV_BACKEND.source(),
+        "instrumentation": {
+            "kv_unit": "entries",
+            "budget_includes_prompt": True,
+            "prefix_reuse": False,
+            "sampling": {"temperature": 0, "seed": 42},
+        },
+        "tasks": [task],
+        "variants": list(KV_VARIANTS),
+    }
+    return KV_STORE.save(manifest, results, series, "\n".join(logs))
+
+
+def execute_moe(task, emit):
+    logs = []
+    note(emit, logs, {"kind": "status", "text": "Strata-Lauf startet …"})
+    result = MOE_BACKEND.run(task, lambda event: note(emit, logs, event))
+    manifest = {
+        "schema": "lab.moe.run.v1",
+        "run_id": now_iso().replace(":", "").replace("+", "-"),
+        "title": f"Strata · {task['label']}",
+        "kind": "measurement",
+        "origin": "live",
+        "mode": "live",
+        "parallelism": 1,
+        "reference_eligible": result.get("status") == "complete",
+        "created_at": now_iso(),
+        "source": MOE_BACKEND.source(),
+        "instrumentation": {
+            "gpu_source": "Strata /metrics",
+            "host_source": "Strata /metrics",
+            "comparison_rule": "Durchsatz nur bei erfolgreichem Lauf; sonst leer.",
+        },
+        "tasks": [task],
+        "placements": [{"id": result["placement_id"], "label": result["label"]}],
+    }
+    results = {task["id"]: {"placements": [result]}}
+    return MOE_STORE.save(manifest, results, None, "\n".join(logs))
+
+
 class LabHandler(Handler):
     def do_GET(self):
         route = urlsplit(self.path).path
         if route == "/api/status":
+            jobs = {"kv": "kv", "moe": "moe", "sopro": "sopro", "omnivoice": "omnivoice"}
             with ThreadPoolExecutor(max_workers=4) as pool:
-                status = dict(pool.map(lambda item: health(*item), ENDPOINTS.items()))
+                status = dict(zip(jobs, pool.map(station_status, jobs.values())))
             self.send_json(status)
             return
-        if route == "/api/moe-data":
-            folder = ROOT / "apps/moe-strata"
-            mode = os.getenv("LAB_MOE_MODE", "cache")
-            self.send_json({
-                "live_mode": LIVE_MODES.get(mode, "Konfiguration am Host prüfen"),
-                "benchmark": optional_json(folder / "benchmark.local.json", []),
-                "trace": optional_json(folder / "trace.local.json", optional_json(folder / "trace-example.json", {})),
-            })
+        if route == "/api/kv/data":
+            task_id = (parse_qs(urlsplit(self.path).query).get("task_id") or [None])[0]
+            self.send_json(kv_data(task_id))
+            return
+        if route == "/api/moe/data":
+            self.send_json(moe_data())
             return
         if route in {f"/{app}" for app in APPS}:
             self.send_response(308)
@@ -90,23 +208,33 @@ class LabHandler(Handler):
         try:
             body = self.read_json()
             if route == "/api/kv":
-                length = body.get("length")
-                placement = body.get("placement")
-                order = body.get("order")
-                if (
-                    type(length) is not int or length not in (4096, 8192, 12000)
-                    or placement not in ("early", "late") or order not in ("cold-first", "warm-first")
-                ):
-                    raise LabError("Bitte Kontext, Position und Reihenfolge auswählen.")
-                self.stream(use_live("kv", lambda emit: emit(kv_pair(ENDPOINTS["kv"], length, placement, order, emit))))
+                task = task_by_id("kv", body.get("task_id"))
+                if not task:
+                    raise LabError("Bitte eine vorbereitete Aufgabe auswählen.")
+                if not KV_BACKEND.status()["available"]:
+                    raise LabError("TriAttention ist nicht verfügbar. Öffne die Aufzeichnung.", 503)
+
+                def action(emit):
+                    with LANES["kv"].enter(emit) as slot:
+                        emit({"kind": "started", "queue": slot, "task_id": task["id"]})
+                        run = execute_kv(task, emit)
+                        emit({"kind": "run", "run": run})
+
+                self.stream(action)
             elif route == "/api/moe":
-                scenario = body.get("scenario")
-                if scenario not in tuple(MOE_PROMPTS):
-                    raise LabError("Bitte eine der beiden Aufgaben auswählen.")
-                self.stream(use_live("moe", lambda emit: emit({
-                    "kind": "result", "source": "live", "scenario": scenario,
-                    **moe_run(ENDPOINTS["moe"], scenario, emit),
-                })))
+                task = task_by_id("moe", body.get("task_id"))
+                if not task:
+                    raise LabError("Bitte die vorbereitete Testanfrage auswählen.")
+                if not MOE_BACKEND.status()["available"]:
+                    raise LabError("Strata ist nicht verfügbar. Öffne die Aufzeichnung.", 503)
+
+                def action(emit):
+                    with LANES["moe"].enter(emit) as slot:
+                        emit({"kind": "started", "queue": slot, "task_id": task["id"]})
+                        run = execute_moe(task, emit)
+                        emit({"kind": "run", "run": run})
+
+                self.stream(action)
             elif route in ("/api/tts/sopro", "/api/tts/omnivoice"):
                 backend = route.rsplit("/", 1)[-1]
                 spoken = body.get("text", "")
@@ -115,13 +243,13 @@ class LabHandler(Handler):
                     raise LabError("Bitte 1 bis 500 Zeichen eingeben.")
                 if mode not in ("stream", "batch") or (backend == "omnivoice" and mode != "batch"):
                     raise LabError("Dieser Audiomodus ist für das Backend nicht verfügbar.")
-                self.stream(lambda emit: relay(ENDPOINTS[backend] + "/synthesize", {
+                self.stream(lambda emit: relay(TTS_ENDPOINTS[backend] + "/synthesize", {
                     "text": spoken.strip(), "mode": mode,
                 }, emit))
             else:
                 self.send_error(404)
         except LabError as error:
-            self.send_json({"error": str(error)}, 400)
+            self.send_json({"error": str(error)}, error.status)
 
 
 if __name__ == "__main__":

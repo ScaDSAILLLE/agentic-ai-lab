@@ -1,49 +1,52 @@
-# MoE und Strata
+# Strata · Qwen4-35B-A3B auf einer RTX 3090
 
-Der Live-Backend-Server nutzt llama.cpp auf Port 8082. Die Browserstation `/moe-strata/` zeigt die aktuelle Konfiguration und kann Vorabmessungen und Routing-Traces laden. In der [Windows-Anleitung](../../docs/windows.md) steht das Host-Setup.
+Die Station zeigt die tatsächliche Platzierung von Qwen4-35B-A3B auf einer RTX 3090. Die GPU-only-Probe und die A/B-Läufe kommen aus Aufzeichnungen. Der Live-Lauf nutzt eine vorbereitete Strata-Konfiguration.
 
-## A/B/C auf derselben 3090 aufnehmen
+## Live-Schnittstelle
 
-Jeweils `start-llama.ps1` mit `-Mode moe-gpu`, `-Mode moe-ram` oder `-Mode moe-cache` starten. Nach dem jeweiligen Lauf den Server mit Strg+C beenden und zur nächsten Konfiguration wechseln. Für RAM und Cache dieselbe Offload-Anzahl verwenden. Bei zu wenig VRAM A überspringen und mit B/C fortfahren. Für B/C sollte beim Start dieselbe Host-Platzierung geloggt werden.
+`backends.StrataBackend` spricht die lokale OpenAI-kompatible API an:
 
-Im zweiten Terminal pro gestartetem Modus einen Aufruf ausführen. Den GPU-Selektor und den tatsächlich verwendeten Build-Tag ersetzen.
+- `GET /health` mit Ladezustand
+- `GET /v1/models` mit Modell-ID
+- `POST /v1/chat/completions` mit Streaming und `stream_options.include_usage`
+- `GET /metrics` als JSON, falls die Engine Telemetrie liefert
 
-```powershell
-$gpuMoe = 'GPU-UUID-DER-ZWEITEN-3090'
-$build = 'bxxxx'
-py -3.11 scripts/moe_data.py record --gpu $gpuMoe --mode gpu --build $build --settings 'full GPU, c=2048'
-py -3.11 scripts/moe_data.py record --gpu $gpuMoe --mode ram --build $build --settings 'n-cpu-moe=24, cache=0, c=2048'
-py -3.11 scripts/moe_data.py record --gpu $gpuMoe --mode cache --build $build --settings 'n-cpu-moe=24, cache=4096, cpu-share=0, c=2048'
+`LAB_MOE_EXPECTED` verhindert, dass ein llama.cpp-Server mit Qwen3 als Strata-Backend durchgeht. Live wird erst angezeigt, wenn Health, Modell-ID und Endpunkt zusammenpassen.
+
+## Vergleich
+
+Eine Zeile pro tatsächlich getesteter Kombination aus Backend, Modell und Platzierung. A ist GPU-only in der Referenz-Engine, B ist Strata mit demselben GGUF, C ist optionaler Host-Offload oder Ultra. Bei OOM, inkompatiblem Loader oder fehlendem Vergleichslauf bleiben Durchsatz und Faktor leer. Ein OOM ist ein gültiges Workshop-Ergebnis.
+
+## Live auf diesem Rechner
+
+Strata läuft hier über das offizielle Linux-Terminal in WSL2:
+
+```bash
+./scripts/setup-strata-wsl.sh
+./scripts/start-strata-wsl.sh --plan
+./scripts/start-strata-wsl.sh
+./scripts/start-lab-wsl.sh
+./scripts/verify-live.sh
 ```
 
-**Jeweils nur den Befehl für den gerade laufenden Server ausführen.** `--mode` beschriftet den Messdatensatz und schaltet den Server nicht um. Der Befehl speichert Median, Spanne, je fünf Einzelmessungen und Stichproben vom Geräte-VRAM in `benchmark.local.json`. `--model` kann die lokale Modellrevision oder den Hash als Teil der Beschreibung festhalten. `--out` erlaubt einen anderen Ausgabepfad. Das Gateway liest die Standarddatei bei Seitenaufruf. Für einen reinen Referenzlauf OmniVoice und andere Last auf derselben Karte herunterfahren.
+Die aktuelle Live-Konfiguration ist Qwen4-35B-A3B UD-Q4_K_XL, GPU 1, 8192 Kontext, ein Slot, Vision/MTP/Loop aus. Die Modell-ID ist `qwen4-35b-a3b-ud-q4_k_xl`.
 
-## Optional echtes Expert-Routing aufnehmen
+## Aufzeichnung
 
-Das mitgelieferte Routing-Beispiel genügt für den Workshop. Wenn ihr echtes Routing zeigen wollt, zeichnet auf dem gleichen MoE-Modell und mit identischen B/C-Settings drei voneinander getrennte Traces im Cache-Modus auf. Startet für jeden Trace einen frischen Server mit `-Trace <Datei>`. Verwendet unterschiedliche `-Trace`-Pfade.
+`runs/moe/<run_id>/` enthält Manifest, Ergebnisse und Logauszug. Die Vorschau unter `fixtures/moe/` zeigt die Bedienung, ist aber nicht referenzfähig. Die separate PLE-Tabelle wird getrennt von den MoE-Gewichten bilanziert; Dateigröße ist keine GPU-Belegung.
 
-| Trace beim Serverstart | Mess-Szenario im zweiten Terminal |
-|---|---|
-| `-Trace runs/profile.trace` | `--scenario profil` |
-| `-Trace runs/betrieb.trace` | `--scenario betrieb` |
-| `-Trace runs/code.trace` | `--scenario code` |
+## GPU-only-Referenz A
 
-Für jede dieser drei Aufnahmen genau einen kurzen Decode-Lauf auslösen. Beispiel für den Profil-Trace, die anderen Aufrufe ändern `--scenario`.
+Der Referenzlauf nutzt llama.cpp b13032 mit derselben Unsloth-GGUF wie Strata, auf GPU 0:
 
-```powershell
-py -3.11 scripts/moe_data.py record --gpu $gpuMoe --mode cache --build $build --scenario profil --warmups 0 --rounds 1 --out runs/trace-runs.json
+```bash
+./scripts/start-moe-reference.sh
+.venv-omni/bin/python scripts/record-moe-gpu-only.py --out /tmp/moe-gpu-only.json
+./scripts/start-moe-reference.sh --stop
 ```
 
-Nach dem Beenden des dritten Servers die Dateien konvertieren. Das Replay übernimmt Single-Token-Expertzugriffe aus dem llama.cpp-MCT1-Format.
+Der gemessene A-Lauf belegt fast die ganze 3090; die PLE-Tabelle liegt im Host-RAM. B wird mit derselben GGUF über Strata auf GPU 1 gemessen. A und B werden mit `scripts/compose-moe-reference.py` zu einem echten A/B-Messpaket unter `runs/moe/` zusammengeführt. C kann als optionale Balanced-Demo mit eigener Quantisierung ergänzt werden.
 
-```powershell
-py -3.11 scripts/moe_data.py trace --profile runs/profile.trace --betrieb runs/betrieb.trace --code runs/code.trace
-```
+## Betrieb
 
-`trace.local.json` enthält die Pfade durch die Experten und die abgeleiteten Gewichtsgrößen je Layer. Das Browser-Replay legt ein gemeinsames Speicherbudget zugrunde. Es zählt bei jedem Miss das Gewicht des Experten als potenziellen Transfer. LRU startet leer. Das feste Profil nutzt einen separat erhobenen Trace und zählt Vorladen außerhalb der Anfrage. Abgebildet werden Treffer, Nachladevolumen und Speicherbelegung. Der Trace vorab plus Umschalten im Browser lässt sich auch bei fünf Clients stabil vorführen.
-
-## Strata einordnen
-
-Das bestätigte Projekt ist [Niko1221/Strata](https://github.com/Niko1221/Strata). Strata kann Profile für Expert-Platzierung verwenden, diese adaptiv verändern und je nach Backend auf Host-RAM oder Modelldateien zurückgreifen. Die [Modellliste](https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md) und die [Quantisierungsübersicht](https://github.com/Niko1221/Strata/blob/main/docs/QUANTS.md) sind die Referenz für native Unterstützung. Die App verlinkt das empfohlene [Strata-Video](https://www.youtube.com/watch?v=_QfCPDQx4mA).
-
-Strata selbst, das llama.cpp-Backend und das Browser-Replay sind drei konkrete Implementierungen. In der Workshop-App dienen die echten llama.cpp-Läufe als Messung und das Replay zur Veranschaulichung eines Teils der Strata-Idee.
+Die vollständige Anleitung steht in [docs/setup-strata-wsl.md](../../docs/setup-strata-wsl.md): Strata 0.2.28, Qwen4 UD-Q4_K_XL, eine 3090, Port 8082, ein Slot, 8192 Kontext. Vision, Loop, MTP und Thinking im Vergleich deaktiviert halten.

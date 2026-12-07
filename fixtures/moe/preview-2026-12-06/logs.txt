@@ -1,0 +1,1 @@
+Preview fixture only. Replace with a verified Strata/GPU-only comparison under runs/moe/.

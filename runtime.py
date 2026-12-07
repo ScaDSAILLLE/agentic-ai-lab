@@ -9,29 +9,55 @@ from http.server import BaseHTTPRequestHandler
 
 
 class LabError(Exception):
-    pass
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
 
 
 class Lane:
-    def __init__(self, capacity=5):
-        self.admission = threading.BoundedSemaphore(capacity)
-        self.active = threading.Lock()
+    def __init__(self, capacity=4, timeout=180):
+        self.capacity = capacity
+        self.timeout = timeout
+        self._active = False
+        self._waiting = 0
+        self._lock = threading.Lock()
+        self._changed = threading.Condition(self._lock)
+
+    def snapshot(self):
+        with self._lock:
+            return {"active": 1 if self._active else 0, "waiting": self._waiting, "capacity": self.capacity}
 
     @contextlib.contextmanager
     def enter(self, emit):
-        if not self.admission.acquire(blocking=False):
-            raise LabError("Warteschlange voll. Bitte gleich erneut versuchen.")
+        with self._changed:
+            if self._active:
+                if self._waiting >= self.capacity:
+                    raise LabError("Warteschlange voll. Öffne die Aufzeichnung oder versuche es später erneut.", 429)
+                self._waiting += 1
+                position = self._waiting
+                emit({
+                    "kind": "queue",
+                    "position": position,
+                    "waiting": self._waiting,
+                    "active": 1,
+                    "text": f"In der Warteschlange · Position {position}",
+                })
+                deadline = time.monotonic() + self.timeout
+                while self._active:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        self._waiting -= 1
+                        self._changed.notify_all()
+                        raise LabError("Wartezeit überschritten. Öffne die Aufzeichnung.", 503)
+                    self._changed.wait(remaining)
+                self._waiting -= 1
+            self._active = True
         try:
-            if not self.active.acquire(blocking=False):
-                emit({"kind": "status", "text": "In der Warteschlange …"})
-                if not self.active.acquire(timeout=180):
-                    raise LabError("Wartezeit überschritten.")
-            try:
-                yield
-            finally:
-                self.active.release()
+            yield self.snapshot()
         finally:
-            self.admission.release()
+            with self._changed:
+                self._active = False
+                self._changed.notify_all()
 
 
 def request(url, payload=None, timeout=90):

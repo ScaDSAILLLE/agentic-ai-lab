@@ -1,9 +1,11 @@
-.venv*/
+.venv*
 __pycache__/
 *.pyc
 models/
 voice/
 runs/
+logs/
 *.local.json
 *.trace
 *.log
+.env

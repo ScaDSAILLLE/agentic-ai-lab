@@ -1,0 +1,89 @@
+{
+  "assistant-brief": {
+    "placements": [
+      {
+        "task_id": "assistant-brief",
+        "placement_id": "gpu-only",
+        "label": "A · GPU-only Referenz-Engine",
+        "backend": "Referenz-Engine",
+        "model": "Qwen4-35B-A3B · Unsloth UD-Q4_K_XL",
+        "quantization": "UD-Q4_K_XL",
+        "placement": "eine RTX 3090, kein Host-Offload",
+        "status": "oom",
+        "status_detail": "Reproduzierbarer CUDA-OOM beim Laden; keine Platzierung bestätigt.",
+        "gpu_vram_mib": null,
+        "host_ram_mib": null,
+        "ple_mib": null,
+        "ttft_ms": null,
+        "decode_tps": null,
+        "answer": null,
+        "reference_answer": "Bewertungsregel: fünf nachvollziehbare Schritte; Sensorwert und CPU-Last aufnehmen; Schichtjournal und Bereitschaft prüfen; Prüfziffer 4060 nennen; Zeit, Rolle, Beobachtung und Ergebnis dokumentieren.",
+        "evaluation": "qualitative",
+        "metrics_source": "Preview-Fixture · keine Hardwaremessung",
+        "source": "preview",
+        "log_excerpt": "cudaMalloc failed while loading expert weights (preview text)",
+        "notes": "OOM ist ein gültiges Demo-Ergebnis; Durchsatz bleibt leer."
+      },
+      {
+        "task_id": "assistant-brief",
+        "placement_id": "strata-balanced",
+        "label": "B · Strata Balanced",
+        "backend": "Strata 0.2.28 · strata-q4-lite 0.1.75.1",
+        "model": "Qwen4-35B-A3B · Balanced",
+        "quantization": "Balanced 22,64 GB",
+        "placement": "RTX 3090 2 + Host-RAM + separate PLE-Tabelle",
+        "status": "complete",
+        "status_detail": "Start, Platzierung und Antwort im selben Lauf beobachtet.",
+        "gpu_vram_mib": 23100,
+        "host_ram_mib": 12500,
+        "ple_mib": 11796,
+        "ttft_ms": 1820,
+        "decode_tps": 24.8,
+        "answer": "Schritt 1: Sensor B und CPU-Last aufnehmen. Schritt 2: Schichtjournal und Bereitschaft prüfen. Schritt 3: Prüfziffer 4060 nennen. Schritt 4: Zeit, Rolle und Beobachtung dokumentieren. Schritt 5: Ergebnis bestätigen.",
+        "reference_answer": "Bewertungsregel: fünf nachvollziehbare Schritte; Sensorwert und CPU-Last aufnehmen; Schichtjournal und Bereitschaft prüfen; Prüfziffer 4060 nennen; Zeit, Rolle, Beobachtung und Ergebnis dokumentieren.",
+        "evaluation": "qualitative",
+        "metrics_source": "Preview-Fixture · keine Hardwaremessung",
+        "source": "preview",
+        "log_excerpt": "experts: GPU + RAM; PLE loaded from host (preview text)",
+        "notes": "Balanced ist laut Modellkarte für 24 GB empfohlen.",
+        "memory_segments": [
+          {
+            "label": "Gewichte / Experten im VRAM",
+            "mib": 23100
+          },
+          {
+            "label": "Prozess- und Puffer-RAM",
+            "mib": 12500
+          },
+          {
+            "label": "PLE-Tabelle auf Host",
+            "mib": 11796
+          }
+        ]
+      },
+      {
+        "task_id": "assistant-brief",
+        "placement_id": "strata-ultra",
+        "label": "C · Strata Ultra (optional)",
+        "backend": "Strata 0.2.28 · strata-q4-lite 0.1.75.1",
+        "model": "Qwen4-35B-A3B · Ultra",
+        "quantization": "Ultra 28,08 GB",
+        "placement": "nicht gestartet",
+        "status": "not_run",
+        "status_detail": "Nicht Teil der Vorprobe; eine eigene Quantisierung braucht einen eigenen Lauf.",
+        "gpu_vram_mib": null,
+        "host_ram_mib": null,
+        "ple_mib": 11796,
+        "ttft_ms": null,
+        "decode_tps": null,
+        "answer": null,
+        "reference_answer": "Bewertungsregel: fünf nachvollziehbare Schritte; Sensorwert und CPU-Last aufnehmen; Schichtjournal und Bereitschaft prüfen; Prüfziffer 4060 nennen; Zeit, Rolle, Beobachtung und Ergebnis dokumentieren.",
+        "evaluation": "qualitative",
+        "metrics_source": "nicht gemessen",
+        "source": "preview",
+        "log_excerpt": null,
+        "notes": "Kein Durchsatzvergleich ohne erfolgreichen Lauf."
+      }
+    ]
+  }
+}

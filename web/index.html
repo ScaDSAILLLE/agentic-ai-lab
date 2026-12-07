@@ -3,20 +3,181 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ScaDS.AI · Agentic AI Performance Lab</title>
+  <title>Agentic AI Performance Lab · ScaDS.AI</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23123f35'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Georgia,serif' font-size='34' font-weight='bold' fill='%23c99a3f'%3ES%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/assets/styles.css">
 </head>
 <body>
-<header><div class="wrap header-inner"><a class="brand" href="/">ScaDS.AI · Meetup</a></div></header>
-<main class="wrap">
-  <p class="kicker">07. Dezember 2026 · Community Event</p>
-  <h1>Agentic AI Performance Lab</h1>
-  <p class="lead">Drei Experimente für einen lokalen Assistenten. Entscheidet, wie ihr den Prompt aufbaut, Modellgewichte platziert und Audio ausliefert.</p>
-  <div class="grid">
-    <a class="card" href="/kv-cache/"><strong>KV-Cache</strong><span>Ein Handbuch, zwei Fragen. Wie viel Arbeit spart ein gemeinsamer Prefix?</span></a>
-    <a class="card" href="/moe-strata/"><strong>MoE &amp; Strata</strong><span>Legt das VRAM-Budget fest und prüft, welche Experten darin Platz finden.</span></a>
-    <a class="card" href="/tts/"><strong>Sprachausgabe</strong><span>Lasst Sopro auf der CPU und OmniVoice auf der GPU gleichzeitig sprechen.</span></a>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark">ScaDS</span>
+      <span class="brand-text"><strong>ScaDS.AI</strong><small>Agentic AI Performance Lab</small></span>
+    </a>
+    <nav class="site-nav" aria-label="Stationen">
+      <a aria-current="page" href="/">Übersicht</a>
+      <a href="/kv-cache/">1 · TriAttention</a>
+      <a href="/moe-strata/">2 · Strata</a>
+      <a href="/tts/">3 · TTS</a>
+    </nav>
   </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <p class="eyebrow">07. Dezember 2026 · Werkstatt am lokalen Agenten-Stack</p>
+      <h1>Drei Entscheidungen für einen lokalen Assistenten</h1>
+      <p class="lede">Der Assistent baut Kontext, führt ein Modell aus, ruft Werkzeuge auf und spricht die Antwort. An drei Stationen verändert ihr je eine Stellschraube, lest die Messung und entscheidet, was in euren Agenten gehört — nicht nur, was auf dem Datenblatt gut aussieht.</p>
+      <div class="hero-actions">
+        <a class="button primary" href="#stationen">Stationen ansehen</a>
+        <a class="button" href="#betrieb">Betriebsplan lesen</a>
+      </div>
+    </div>
+    <aside class="fact-card">
+      <p class="fact-label">Der erste Blick pro Station</p>
+      <ul class="clean">
+        <li><strong>Versuchsgegenstand</strong> und warum er für den Assistenten zählt.</li>
+        <li><strong>Erste Aktion</strong> mit dem Messwert direkt daneben.</li>
+        <li><strong>Abschluss</strong>: eine Entscheidung, die ihr begründen könnt.</li>
+      </ul>
+      <p class="fact-meta">3 Stationen · 1 lokale Workstation · 2–4 Personen pro Gruppe</p>
+    </aside>
+  </section>
+
+  <section class="section" id="stationen">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Werkstattübersicht</p>
+        <h2>Was ihr heute vergleicht</h2>
+      </div>
+      <p>Jede Karte zeigt den tatsächlichen Betriebszustand. „Wartet auf GPU-Lauf“ ist ein gültiger Zustand: Dann arbeitet ihr mit der vorbereiteten Aufzeichnung oder testet die Bedienung mit der klar markierten Vorschau.</p>
+    </div>
+
+    <div class="station-grid station-grid-large">
+      <article class="station-card station-card-status" data-station="kv">
+        <div class="station-card-top">
+          <span class="station-number">Station 01</span>
+          <span id="kv-status" class="status-badge status-waiting">Status wird geladen …</span>
+        </div>
+        <h3>TriAttention · Qwen3-8B</h3>
+        <p class="station-question">Welche Teile der Generierung bleiben im KV-Cache verfügbar?</p>
+        <p>Ein langer Assistenzlauf wächst Token für Token. Full Attention behält alles; TriAttention hält 2.048 Einträge und verdrängt weniger wichtige. Du siehst die Evictions und prüfst, ob die Antwort noch trägt.</p>
+        <dl class="station-meta">
+          <div><dt>Erste Aktion</dt><dd>Kurze Kontrolle und lange Aufgabe auswählen; erste Eviction vorhersagen.</dd></div>
+          <div><dt>Das nimmst du mit</dt><dd>Ein Budget mit Cache-Kurve und Endantwort begründen.</dd></div>
+        </dl>
+        <div class="station-source">
+          <span id="kv-source" class="source-line">Datenquelle wird geladen …</span>
+          <a class="station-link" href="/kv-cache/">Station öffnen <span aria-hidden="true">→</span></a>
+        </div>
+      </article>
+
+      <article class="station-card station-card-status" data-station="moe">
+        <div class="station-card-top">
+          <span class="station-number">Station 02</span>
+          <span id="moe-status" class="status-badge status-waiting">Status wird geladen …</span>
+        </div>
+        <h3>Strata · Qwen4-35B-A3B</h3>
+        <p class="station-question">Was passt auf eine RTX 3090 — und was kostet die Auslagerung?</p>
+        <p>Qwen4 aktiviert pro Token nur einen Teil seiner Parameter. Du liest die aufgezeichnete GPU-only-Probe, startest den vorbereiteten Strata-Lauf und vergleichst Platzierung, Start und Decode-Rate.</p>
+        <dl class="station-meta">
+          <div><dt>Erste Aktion</dt><dd>Speicherprofil derselben Quantisierung prüfen und den GPU-only-Versuch einordnen.</dd></div>
+          <div><dt>Das nimmst du mit</dt><dd>Erklären, welche Daten wohin passen und welche Latenz das kostet.</dd></div>
+        </dl>
+        <div class="station-source">
+          <span id="moe-source" class="source-line">Datenquelle wird geladen …</span>
+          <a class="station-link" href="/moe-strata/">Station öffnen <span aria-hidden="true">→</span></a>
+        </div>
+      </article>
+
+      <article class="station-card station-card-status" data-station="tts">
+        <div class="station-card-top">
+          <span class="station-number">Station 03</span>
+          <span id="tts-status" class="status-badge status-waiting">Status wird geladen …</span>
+        </div>
+        <h3>Sopro + OmniVoice</h3>
+        <p class="station-question">Wann ist die Antwort hörbar — und wann ist die Datei fertig?</p>
+        <p>Dieselbe deutsche Durchsage läuft auf der CPU und auf der GPU. Du vergleichst den ersten Audioblock, die Gesamtsynthese und den Real-Time Factor — und hörst die fertigen WAV-Dateien.</p>
+        <dl class="station-meta">
+          <div><dt>Erste Aktion</dt><dd>Sopro-Streaming und OmniVoice mit identischem Text starten.</dd></div>
+          <div><dt>Das nimmst du mit</dt><dd>Streaming für Rückfragen, Datei für die fertige Durchsage wählen.</dd></div>
+        </dl>
+        <div class="station-source">
+          <span id="tts-source" class="source-line">Datenquelle wird geladen …</span>
+          <a class="station-link" href="/tts/">Station öffnen <span aria-hidden="true">→</span></a>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="betrieb">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Betriebsplan</p>
+        <h2>Eine Workstation, getrennte Zeitfenster</h2>
+      </div>
+      <p>Die Textstationen beschreiben den Zielbetrieb. Jede GPU führt höchstens einen aktiven Vergleich aus; weitere Gruppen arbeiten mit der Aufzeichnung. Im privaten Workshop-LAN ist nur das Gateway erreichbar.</p>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Gerät</th><th>Aufgabe</th><th>Belegung bei der Referenzmessung</th></tr></thead>
+        <tbody>
+          <tr><td>RTX 3090 1 · 24 GB</td><td>TriAttention mit Qwen3-8B unter Linux/WSL2</td><td>Exklusiv für den KV-Versuch</td></tr>
+          <tr><td>RTX 3090 2 · 24 GB</td><td>Strata mit Qwen4-35B-A3B unter Windows</td><td>Genau eine GPU und eine Inferenzkonfiguration je Lauf</td></tr>
+          <tr><td>Optionale 16-GB-eGPU</td><td>OmniVoice unter Windows</td><td>Eigenes CUDA-Gerät</td></tr>
+          <tr><td>CPU · 128 GB System-RAM</td><td>Sopro, Gateway und Strata-Hostspeicher</td><td>TTS-Referenz und Strata-Offload zeitversetzt messen</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout info">
+      <h3>Ohne eGPU: Voice- und KV-Fenster trennen</h3>
+      <p>Vor dem KV-Referenzlauf den TTS-Worker beenden und freien VRAM prüfen. Vor dem nächsten Voice-Block den KV-Prozess beenden und OmniVoice erneut aufwärmen. Die Stationen zeigen den Backend-Zustand, aber sie beenden keine fremden Prozesse.</p>
+    </div>
+  </section>
+
+  <section class="section" id="daten">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Datenherkunft</p>
+        <h2>Jede Zahl hat ein Etikett</h2>
+      </div>
+      <p>Die Oberfläche vermischt keine Quellen. Was du liest, steht direkt an der Messung.</p>
+    </div>
+    <div class="source-legend">
+      <div><span class="status-badge status-live">Live</span><p>Vom lokalen Backend während dieser Sitzung gemessen.</p></div>
+      <div><span class="status-badge status-recording">Aufzeichnung</span><p>Vorbereiteter Lauf aus <code>runs/</code>, mit Manifest und Messbedingungen.</p></div>
+      <div><span class="status-badge status-preview">Testvorschau</span><p>Fixture für UI und Tests. Nicht referenzfähig, deutlich markiert.</p></div>
+      <div><span class="status-badge status-paper">Paper</span><p>Veröffentlichte Zahl aus der Forschung, nicht lokal gemessen.</p></div>
+    </div>
+  </section>
+
+  <section class="section split">
+    <div>
+      <p class="eyebrow">Vor dem Start</p>
+      <h2>Damit die Vergleiche tragen</h2>
+      <ul class="checklist">
+        <li>Pro Messreihe nur eine Einstellung ändern. Kontext, Sampling, Slotzahl und Ausgabelimit notieren.</li>
+        <li>Erst eine Hypothese formulieren, dann messen, dann die Abweichung erklären.</li>
+        <li>Ein einzelner richtiger Lauf ist kein Trefferquoten-Nachweis. Dafür braucht es mehrere Aufgaben.</li>
+        <li>Bei TTS Kopfhörer verwenden. Die direkte Wiedergabe gehört zum Versuch.</li>
+        <li>Modellpfade, Backend-Adressen und Prozesssteuerung bleiben auf dem Host; der Browser sieht nur Aufgaben- und Profil-IDs.</li>
+      </ul>
+    </div>
+    <aside class="callout info">
+      <h3>Rollen in der Gruppe</h3>
+      <p>Eine Person bedient die Station und startet die Messung. Eine zweite Person liest den zugehörigen Messwert und formuliert die Entscheidung. Wechselt nach jeder Station, damit alle einmal messen und einmal interpretieren.</p>
+      <p class="note">Die Stationen sind isolierte Messplätze, kein Produktionsbenchmark. Genau deshalb sind die Mechanismen sichtbar — und die Grenzen stehen daneben.</p>
+    </aside>
+  </section>
 </main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>ScaDS.AI · Agentic AI Performance Lab · 07. Dezember 2026</span>
+    <span>Lokale Workstation · keine Cloud-Inferenz</span>
+  </div>
+</footer>
+<script type="module" src="/assets/index.js"></script>
 </body>
 </html>

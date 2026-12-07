@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtualenvs (created by `uv sync`)
+.venv/
+venv/
+
+# Generated artefacts
+runtime_data/
+*.log
+
+# Editor / OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local Gradio test artefacts
+.gradio/
+.pytest_cache/
+.ruff_cache/
+.env

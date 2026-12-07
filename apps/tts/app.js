@@ -8,6 +8,7 @@ const texts = {
 const status = byId("session-status");
 const ms = (value) => Number.isFinite(value) ? number(value, 1) + " ms" : "—";
 const audioUrls = new Map();
+const lastMetrics = new Map();
 let controller;
 let player;
 let runNumber = 0;
@@ -94,7 +95,7 @@ function addRun(name, mode, first, metrics) {
   byId("history").hidden = false;
   const row = document.createElement("tr");
   for (const value of [
-    runNumber, name + (mode === "stream" ? " · Stream" : " · Datei"),
+    runNumber, name + (mode === "stream" ? " · Streaming" : " · Datei"),
     ms(first), ms(metrics.synthesis_ms), number(metrics.rtf, 3),
   ]) {
     const cell = document.createElement("td");
@@ -102,6 +103,29 @@ function addRun(name, mode, first, metrics) {
     row.append(cell);
   }
   byId("runs").prepend(row);
+}
+
+function updateSummary(failed) {
+  const summary = byId("tts-summary");
+  if (!summary) return;
+  if (failed) {
+    summary.textContent = "Mindestens eine Engine hat keine vollständigen Messdaten geliefert. Prüfe die Statusmeldung der betroffenen Karte und starte den Lauf erneut.";
+    return;
+  }
+  const sopro = lastMetrics.get("sopro");
+  const omni = lastMetrics.get("omnivoice");
+  if (!sopro || !omni) {
+    summary.textContent = "Starte beide Engines, um den direkten Vergleich zu sehen.";
+    return;
+  }
+  if (!Number.isFinite(sopro.first) || !Number.isFinite(omni.first)) {
+    summary.textContent = "Mindestens eine Engine hat keinen Audioblock geliefert. Prüfe die Statusmeldungen und starte den Lauf erneut.";
+    return;
+  }
+  const mode = sopro.mode === "stream" ? "Streaming" : "komplette Datei";
+  const lead = sopro.first <= omni.first ? "Sopro" : "OmniVoice";
+  const difference = Math.abs(sopro.first - omni.first);
+  summary.textContent = `Sopro (${mode}) liefert den ersten Block nach ${ms(sopro.first)}, OmniVoice nach ${ms(omni.first)}. ${lead} ist ${ms(difference)} früher. RTF: Sopro ${number(sopro.rtf, 3)}, OmniVoice ${number(omni.rtf, 3)}. Für eine Live-Antwort zählt der erste Block; für eine vorproduzierte Datei die vollständige Synthese.`;
 }
 
 async function speak(name, text, mode, play, signal) {
@@ -114,6 +138,7 @@ async function speak(name, text, mode, play, signal) {
   let first = null;
   let audible = null;
   let queueMs = null;
+  lastMetrics.delete(name);
   audio.pause();
   audio.removeAttribute("src");
   audio.load();
@@ -156,6 +181,7 @@ async function speak(name, text, mode, play, signal) {
         audioUrls.set(name, url);
         audio.src = url;
         audio.hidden = false;
+        lastMetrics.set(name, {mode, first, ...event});
         message(notice, "Live gemessen · " + number(event.audio_s, 2) + " s Audio");
         readings(timing, [
           ["Erster Block · Browser", ms(first)], ["Wiedergabestart · geschätzt", ms(audible)],
@@ -192,11 +218,13 @@ byId("speech-form").addEventListener("submit", async (event) => {
   byId("start").disabled = true;
   byId("stop").disabled = false;
   controller = new AbortController();
+  lastMetrics.clear();
   const {signal} = controller;
   const listener = byId("listen").value;
   const mode = byId("mode").value;
   runNumber += 1;
   message(status, "Beide Anfragen werden gleichzeitig gestartet.");
+  byId("tts-summary").textContent = "Messung läuft …";
   try {
     await player?.close();
     player = listener === "none" ? null : await makePlayer().catch(() => null);
@@ -208,9 +236,11 @@ byId("speech-form").addEventListener("submit", async (event) => {
       speak(name, text, name === "sopro" ? mode : "batch", listener === name ? player : null, signal)));
     if (signal.aborted) {
       message(status, "Messung abgebrochen.");
+      byId("tts-summary").textContent = "Messung abgebrochen. Die bisherigen Werte sind unvollständig; starte den Lauf erneut.";
     } else {
       const failed = result.filter((item) => item.status === "rejected").length;
       message(status, failed ? "Mindestens ein Backend-Lauf ist fehlgeschlagen." : "Beide Messungen abgeschlossen.", failed > 0);
+      updateSummary(failed > 0);
     }
   } finally {
     byId("start").disabled = false;

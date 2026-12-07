@@ -1,0 +1,18 @@
+diff --git a/triattention/vllm/runtime/state.py b/triattention/vllm/runtime/state.py
+index 3517cdb..a275dbb 100644
+--- a/triattention/vllm/runtime/state.py
++++ b/triattention/vllm/runtime/state.py
+@@ -132,7 +132,12 @@ class RequestStateStore:
+             return
+         state.pending_triggers = max(state.pending_triggers - 1, 0)
+         state.last_trigger_reason = f"skipped:{reason}"
+-        state.last_compression_step = step
++        # A dedup skip is only meant to suppress the immediately following
++        # duplicate signal. Updating last_compression_step here would make the
++        # next step look like another duplicate and suppress all later
++        # compressions.
++        if reason != "batch_queue_dedup":
++            state.last_compression_step = step
+ 
+     def remove(self, req_id: str) -> None:
+         self._states.pop(req_id, None)

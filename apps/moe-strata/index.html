@@ -3,60 +3,183 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MoE &amp; Strata · Agentic AI Performance Lab</title>
+  <title>Strata · Qwen4 auf einer RTX 3090 · Agentic AI Performance Lab</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23123f35'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Georgia,serif' font-size='34' font-weight='bold' fill='%23c99a3f'%3ES%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/assets/styles.css">
-  <script type="module" src="./app.js"></script>
 </head>
 <body>
-<header><div class="wrap header-inner">
-  <a class="brand" href="/">ScaDS.AI · Performance Lab</a>
-  <nav aria-label="Stationen"><a href="/kv-cache/">KV-Cache</a><a aria-current="page" href="/moe-strata/">MoE &amp; Strata</a><a href="/tts/">TTS</a></nav>
-</div></header>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark">ScaDS</span>
+      <span class="brand-text"><strong>ScaDS.AI</strong><small>Agentic AI Performance Lab</small></span>
+    </a>
+    <nav class="site-nav" aria-label="Stationen">
+      <a href="/">Übersicht</a>
+      <a href="/kv-cache/">1 · TriAttention</a>
+      <a aria-current="page" href="/moe-strata/">2 · Strata</a>
+      <a href="/tts/">3 · TTS</a>
+    </nav>
+  </div>
+</header>
+
 <main class="wrap">
-  <h1>Welche Experten passen ins VRAM?</h1>
-  <p class="lead">Reserviert VRAM für ausgewählte MoE-Gewichte. Probiert, wie sich Aufgabe und Cache-Regel auf die Trefferquote auswirken.</p>
-
-  <section class="panel">
-    <div class="stage-header"><h2>Routing durchspielen</h2><span class="stamp" id="trace-source"></span></div>
-    <div class="controls">
-      <label>Aufgabe<select class="scenario" id="scenario"><option value="betrieb">Betriebsanleitung</option><option value="code">Code</option></select></label>
-      <label>Expert-Cache<select id="budget"><option value="0">0 GiB</option><option value="0.5">0,5 GiB</option><option value="1">1 GiB</option><option value="2">2 GiB</option><option value="4" selected>4 GiB</option><option value="8">8 GiB</option></select></label>
-    </div>
-    <p class="status" id="trace-status" role="status"></p>
-    <div id="replay-results" hidden>
-      <div class="table-wrap">
-        <table><thead><tr><th>Cache-Regel</th><th>Treffer</th><th>Nachladevolumen</th><th>Belegt am Ende</th></tr></thead><tbody id="replay-table"></tbody></table>
+  <section class="hero">
+    <div>
+      <p class="eyebrow">Station 02 · MoE · Qwen4-35B-A3B</p>
+      <h1>Was passt auf eine RTX 3090?</h1>
+      <p class="lede">Qwen4 aktiviert pro Token nur einen Teil seiner Parameter. Die Laufzeit muss die benötigten Experten trotzdem verfügbar machen. Du liest die GPU-only-Probe, startest den vorbereiteten Strata-Lauf und entscheidest, ob Auslagerung den Platz wert ist.</p>
+      <div class="hero-actions">
+        <a class="button primary" href="#messung">Messung öffnen</a>
+        <a class="button" href="#arbeitsblatt">Arbeitsblatt lesen</a>
       </div>
-      <div id="replay-chart" role="img"></div>
-      <div class="legend"><span><i class="swatch"></i>Treffer</span><span><i class="swatch alt"></i>Fehlende Experten</span></div>
-      <details>
-        <summary>Wie wird gerechnet?</summary>
-        <p>LRU startet leer, lädt bei jedem Miss und verdrängt den längsten nicht genutzten Experten. Das Profil lädt häufige Experten aus einem separaten Profil-Trace vor. Misses zählen als Nachladevolumen und verändern das Profil nicht. Vorladen wird in der Tabelle nicht als Transfer während der Anfrage gezählt.</p>
-        <p>Die Übung vereinfacht Speicheraufteilung und Miss-Behandlung. Die echte Engine kann beispielsweise Experten auf der CPU rechnen. Aus dem Replay ergeben sich keine Laufzeiten.</p>
-      </details>
+    </div>
+    <aside class="fact-card">
+      <p class="fact-label">Dein Abschluss</p>
+      <p>Erkläre, welche Daten auf GPU, im Host-RAM und auf der SSD liegen — und welche Latenz diese Platzierung in diesem Lauf kostet.</p>
+      <p class="fact-meta"><span id="moe-live-state">Live-Zustand wird geladen …</span></p>
+    </aside>
+  </section>
+
+  <div id="preview-banner" class="preview-banner" hidden>
+    <strong>Testvorschau:</strong> Diese Platzierungen stammen aus einem Fixture für UI und Tests, nicht aus einer Hardwaremessung. Für den Workshop eine verifizierte Aufzeichnung unter <code>runs/moe/</code> ablegen.
+  </div>
+
+  <section class="section" id="arbeitsblatt">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Arbeitsblatt</p>
+        <h2>Platzierung lesen, nicht nur Dateigröße</h2>
+      </div>
+      <p>Eine Datei kann klein aussehen und trotzdem nicht starten. Entscheidend ist, welche Gewichte, PLE-Tabelle, KV- und Laufzeitpuffer tatsächlich wohin passen.</p>
+    </div>
+    <div class="worksheet-grid">
+      <article class="worksheet-card">
+        <span class="worksheet-number">01 · Speicherbedarf</span>
+        <h3>Passt es überhaupt?</h3>
+        <p>Prüfe das Profil derselben GGUF-Quantisierung, die in beiden Engines eingesetzt wird. Schätze VRAM, Host-RAM und PLE-Tabelle getrennt.</p>
+        <p class="readout"><strong>Das liest du ab:</strong> Gewichte, PLE-Tabelle, Kontext- und Laufzeitbedarf. Dateigröße und GPU-Belegung sind verschiedene Messgrößen.</p>
+      </article>
+      <article class="worksheet-card">
+        <span class="worksheet-number">02 · Startversuch</span>
+        <h3>GPU-only auswerten, Strata starten</h3>
+        <p>Öffne die aufgezeichnete GPU-only-Probe. Starte den vorbereiteten Strata-Lauf mit derselben Testanfrage und lies Status, Platzierung und Speicher.</p>
+        <p class="readout"><strong>Das liest du ab:</strong> Startstatus, GPU-VRAM, Host-RAM, gemeldete Platzierung und im Fehlerfall die Phase.</p>
+      </article>
+      <article class="worksheet-card">
+        <span class="worksheet-number">03 · Betrieb</span>
+        <h3>Platz gegen Latenz</h3>
+        <p>Vergleiche nur bei zwei erfolgreichen Läufen Start und Decode-Rate. Wähle ein Profil für den Assistenten.</p>
+        <p class="readout"><strong>Abschluss:</strong> „Auslagerung schafft Platz; auf dieser Maschine kostet sie … Tokens/s und … ms bis zum ersten Token.“</p>
+      </article>
+    </div>
+    <div class="closing-rule"><strong>Grenze:</strong> Bei OOM, inkompatiblem Loader oder fehlendem Vergleichslauf bleibt der Durchsatz leer. Es gibt dann keinen „Faktor“.</div>
+  </section>
+
+  <section class="section" id="messung">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Messung</p>
+        <h2>Eine Zeile pro tatsächlich getesteter Kombination</h2>
+      </div>
+      <p id="moe-source-note">Datenquelle wird geladen …</p>
+    </div>
+    <div class="panel">
+      <div class="toolbar">
+        <div class="control">
+          <label for="moe-task">Testanfrage</label>
+          <select id="moe-task"></select>
+          <p class="help">Fest für A/B und den Live-Lauf. Ein kürzerer Prompt bekommt eigene Zahlen.</p>
+        </div>
+        <div class="control">
+          <label for="moe-run">Vorbereiteter Strata-Lauf</label>
+          <button id="moe-run" class="primary" type="button" disabled>Live-Lauf starten</button>
+          <p class="help" id="moe-live-note">Live-Zustand wird geprüft.</p>
+        </div>
+        <div class="control">
+          <label>Vergleichslauf</label>
+          <button id="moe-preview" class="secondary" type="button" hidden>Testvorschau laden</button>
+          <p class="help">Die GPU-only-Probe und A/B bleiben als Aufzeichnung lesbar.</p>
+        </div>
+      </div>
+
+      <p id="moe-message" class="status" role="status" aria-live="polite"></p>
+      <dl id="moe-run-meta" class="run-meta"></dl>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Kombination</th>
+              <th>Status</th>
+              <th class="num">GPU-VRAM</th>
+              <th class="num">Host-RAM</th>
+              <th class="num">Erster Token</th>
+              <th class="num">Decode</th>
+              <th>Platzierung</th>
+              <th>Quelle</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="moe-table"></tbody>
+        </table>
+      </div>
+
+      <div class="split" style="margin-top:1rem">
+        <div>
+          <h3>Was du abliest</h3>
+          <p id="moe-reading">Sobald eine Aufzeichnung geladen ist, stehen hier die beobachteten Unterschiede.</p>
+          <div class="memory-bars" id="moe-memory"></div>
+        </div>
+        <aside id="moe-source" class="source-card"></aside>
+      </div>
     </div>
   </section>
 
-  <section class="panel">
-    <div class="stage-header"><h2>Decode auf der Workstation</h2><span class="stamp" id="moe-health"></span></div>
-    <p id="live-mode"></p>
-    <button class="primary" type="button" id="live">Aufgabe live messen</button>
-    <p class="status" id="live-status" role="status"></p>
-    <dl id="live-readings" class="reading" hidden></dl>
-    <details id="live-output" hidden><summary>Modellausgabe</summary><pre></pre></details>
-    <h3 style="margin-top: 1.25rem">Aufgezeichnete Referenzläufe</h3>
-    <div class="table-wrap">
-      <table id="bench" hidden><thead><tr><th>Lauf</th><th>Decode, Median</th><th>Spanne</th><th>Geräte-VRAM, Peak-Median</th><th>Wiederholungen</th></tr></thead><tbody></tbody></table>
+  <section class="section split">
+    <div>
+      <p class="eyebrow">Modellrealität</p>
+      <h2>Qwen4-35B-A3B ist nicht „35B auf der GPU“</h2>
+      <div class="fact-strip">
+        <div class="fact-stat"><strong>35 Mrd.</strong><span>Parameter gesamt</span></div>
+        <div class="fact-stat"><strong>≈ 3 Mrd.</strong><span>pro Token aktiv</span></div>
+        <div class="fact-stat"><strong>10.240</strong><span>Experten im Paket</span></div>
+        <div class="fact-stat"><strong>22,64 GB</strong><span>Balanced-Paket</span></div>
+        <div class="fact-stat"><strong>11,52 GB</strong><span>PLE-Lookup (Q4)</span></div>
+        <div class="fact-stat"><strong>28,08 GB</strong><span>Ultra-Paket</span></div>
+      </div>
+      <p class="note">Balanced ist laut Modellkarte für 24 GB empfohlen. Das .strata-Paket und die separate PLE-Datei gehören zusammen. Eine Dateigröße allein belegt keinen erfolgreichen Start.</p>
     </div>
-    <p id="bench-note"></p>
+    <aside class="callout info">
+      <h3>Quellen</h3>
+      <ul class="copy-list">
+        <li><a href="https://github.com/Niko1221/Strata/releases/tag/v0.2.26" target="_blank" rel="noreferrer">Strata 0.2.26 · Tests auf RTX 3090</a></li>
+        <li><a href="https://github.com/Niko1221/Strata/releases/tag/v0.2.28" target="_blank" rel="noreferrer">Strata 0.2.28 · Installer und Engine</a></li>
+        <li><a href="https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata" target="_blank" rel="noreferrer">Qwen4-35B-A3B · Modellkarte</a></li>
+      </ul>
+    </aside>
   </section>
 
-  <section class="panel">
-    <h2>Was Strata zusätzlich zeigt</h2>
-    <p>Strata kann häufig angefragte Experten vorladen und die Platzierung an die Aufgabe anpassen. Je nach Build und Modell kommen VRAM, RAM und der Zugriff auf Modelldateien ins Spiel. Expert-Gewichte sind Modellparameter. Im KV-Cache liegen dagegen Zustände für bereits verarbeitete Tokens.</p>
-    <p>Strata unterstützt ausgewählte Modellfamilien und Quantisierungen, zum Beispiel Qwen3.6-35B-A3B in den dokumentierten Varianten. Für sonstige GGUFs muss die Unterstützung geprüft werden. Der Live-Versuch hier nutzt llama.cpp mit Qwen3-30B-A3B.</p>
-    <p><a href="https://github.com/Niko1221/Strata" rel="noopener noreferrer" target="_blank">Strata auf GitHub</a> · <a href="https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md" rel="noopener noreferrer" target="_blank">Unterstützte Modelle</a> · <a href="https://www.youtube.com/watch?v=_QfCPDQx4mA" rel="noopener noreferrer" target="_blank">Strata-Video auf YouTube ↗</a></p>
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Methode und Grenzen</p>
+        <h2>Der Vergleich braucht zwei erfolgreiche Läufe</h2>
+      </div>
+    </div>
+    <div class="concept-grid">
+      <article class="concept"><span class="term">A · Referenz</span><h3>GPU-only</h3><p>Die Referenz-Engine muss die exakte Architektur laden und ihre Logs müssen die angeforderte Platzierung belegen. Ein stilles WDDM-/CPU-Ausweichen ist kein Erfolg.</p></article>
+      <article class="concept"><span class="term">B · Strata</span><h3>Gleiche Karte, gleicher Prompt</h3><p>Für A/B dieselbe 3090, dasselbe GGUF, denselben Kontext, dieselbe Slotzahl und dasselbe Ausgabelimit verwenden. Nur eine Inferenzkonfiguration je Lauf.</p></article>
+      <article class="concept"><span class="term">Telemetrie</span><h3>Quelle steht am Wert</h3><p>VRAM und Prozess-RAM werden mit Quelle beschriftet. Routing- oder Cache-Hit-Raten erscheinen nur, wenn die Engine sie tatsächlich liefert.</p></article>
+    </div>
   </section>
 </main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>ScaDS.AI · Agentic AI Performance Lab · 07. Dezember 2026</span>
+    <span>Strata · Qwen4-35B-A3B · RTX 3090</span>
+  </div>
+</footer>
+<script type="module" src="/moe-strata/app.js"></script>
 </body>
 </html>

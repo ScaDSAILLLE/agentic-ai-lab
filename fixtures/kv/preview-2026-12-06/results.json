@@ -1,0 +1,251 @@
+{
+  "aime25-01": {
+    "full": {
+      "task_id": "aime25-01",
+      "variant_id": "full",
+      "method": "fullkv",
+      "budget_tokens": null,
+      "status": "complete",
+      "error": null,
+      "answer": "Demo-Antwort 70. Antwort: 70",
+      "reference_answer": "70",
+      "correct": true,
+      "prompt_tokens": 117,
+      "answer_tokens": 860,
+      "decode_tps": 48.2,
+      "kv_peak": 977,
+      "evictions": 0,
+      "evicted_tokens": 0,
+      "events": [],
+      "truncated": false,
+      "kv_unit": "entries",
+      "metrics_source": "Preview-Fixture · keine Hardwaremessung",
+      "backend": {
+        "label": "Preview",
+        "budget_includes_prompt": true
+      }
+    },
+    "2048": {
+      "task_id": "aime25-01",
+      "variant_id": "2048",
+      "method": "triattention",
+      "budget_tokens": 2048,
+      "status": "complete",
+      "error": null,
+      "answer": "Demo-Antwort 70. Antwort: 70",
+      "reference_answer": "70",
+      "correct": true,
+      "prompt_tokens": 117,
+      "answer_tokens": 840,
+      "decode_tps": 55.1,
+      "kv_peak": 957,
+      "evictions": 0,
+      "evicted_tokens": 0,
+      "events": [],
+      "truncated": false,
+      "kv_unit": "entries",
+      "metrics_source": "Preview-Fixture · keine Hardwaremessung",
+      "backend": {
+        "label": "Preview",
+        "budget_includes_prompt": true
+      }
+    }
+  },
+  "aime25-11": {
+    "full": {
+      "task_id": "aime25-11",
+      "variant_id": "full",
+      "method": "fullkv",
+      "budget_tokens": null,
+      "status": "complete",
+      "error": null,
+      "answer": "Demo-Antwort 259. Antwort: 259",
+      "reference_answer": "259",
+      "correct": true,
+      "prompt_tokens": 340,
+      "answer_tokens": 4200,
+      "decode_tps": 44.0,
+      "kv_peak": 4540,
+      "evictions": 0,
+      "evicted_tokens": 0,
+      "events": [],
+      "truncated": false,
+      "kv_unit": "entries",
+      "metrics_source": "Preview-Fixture · keine Hardwaremessung",
+      "backend": {
+        "label": "Preview",
+        "budget_includes_prompt": true
+      }
+    },
+    "2048": {
+      "task_id": "aime25-11",
+      "variant_id": "2048",
+      "method": "triattention",
+      "budget_tokens": 2048,
+      "status": "complete",
+      "error": null,
+      "answer": "Demo-Antwort 259. Antwort: 259",
+      "reference_answer": "259",
+      "correct": true,
+      "prompt_tokens": 340,
+      "answer_tokens": 4100,
+      "decode_tps": 53.7,
+      "kv_peak": 2176,
+      "evictions": 16,
+      "evicted_tokens": 2048,
+      "events": [
+        {
+          "step": 2101,
+          "token": 2100,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 2231,
+          "token": 2230,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 2361,
+          "token": 2360,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 2491,
+          "token": 2490,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 2621,
+          "token": 2620,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 2751,
+          "token": 2750,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 2881,
+          "token": 2880,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 3011,
+          "token": 3010,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 3141,
+          "token": 3140,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 3271,
+          "token": 3270,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 3401,
+          "token": 3400,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 3531,
+          "token": 3530,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 3661,
+          "token": 3660,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 3791,
+          "token": 3790,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 3921,
+          "token": 3920,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        },
+        {
+          "step": 4051,
+          "token": 4050,
+          "before": 2176,
+          "after": 2048,
+          "removed": 128,
+          "reclaimed_blocks": 8,
+          "reason": "kv_compacted:per_head"
+        }
+      ],
+      "truncated": false,
+      "kv_unit": "entries",
+      "metrics_source": "Preview-Fixture · keine Hardwaremessung",
+      "backend": {
+        "label": "Preview",
+        "budget_includes_prompt": true
+      }
+    }
+  }
+}

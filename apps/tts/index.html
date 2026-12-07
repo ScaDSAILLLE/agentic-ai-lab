@@ -4,56 +4,215 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sprachausgabe · Agentic AI Performance Lab</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23123f35'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Georgia,serif' font-size='34' font-weight='bold' fill='%23c99a3f'%3ES%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/assets/styles.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
-<header><div class="wrap header-inner">
-  <a class="brand" href="/">ScaDS.AI · Performance Lab</a>
-  <nav aria-label="Stationen"><a href="/kv-cache/">KV-Cache</a><a href="/moe-strata/">MoE &amp; Strata</a><a aria-current="page" href="/tts/">TTS</a></nav>
-</div></header>
-<main class="wrap">
-  <h1>Wann beginnt der Assistent zu sprechen?</h1>
-  <p class="lead">Sopro auf der CPU und OmniVoice auf der GPU sprechen denselben Text. Hört auf die Wartezeit und darauf, wie beide Zahlen aussprechen.</p>
-  <section class="panel">
-    <form id="speech-form">
-      <div class="controls"><button id="short" type="button">Kurze Bestätigung</button><button id="long" type="button">Längere Durchsage</button></div>
-      <p style="margin-top:.75rem"><label for="text">Text</label>
-        <textarea id="text" maxlength="500" required></textarea></p>
-      <div class="controls">
-        <label>Sopro-Ausgabe<select id="mode"><option value="stream">Streaming</option><option value="batch">Komplette Datei</option></select></label>
-        <label>Direkt hören<select id="listen"><option value="sopro">Sopro</option><option value="omnivoice">OmniVoice</option><option value="none">Nur messen</option></select></label>
-        <button id="start" class="primary" type="submit">Beide parallel starten</button>
-        <button id="stop" type="button" disabled>Abbrechen</button>
-      </div>
-    </form>
-    <p class="status" id="session-status" role="status"></p>
-  </section>
-  <div class="grid">
-    <section class="panel" id="sopro">
-      <div class="stage-header"><h2>Sopro v2 Turbo · CPU</h2><span class="stamp" id="sopro-health"></span></div>
-      <p class="status" id="sopro-status" role="status"></p>
-      <dl class="reading" id="sopro-timing"></dl>
-      <canvas id="sopro-chart" height="70" role="img" aria-label="CPU-Last des Sopro-Workers"></canvas>
-      <small id="sopro-resource">CPU und Prozess-RAM</small>
-      <audio id="sopro-audio" controls hidden aria-label="Sopro-Ausgabe"></audio>
-    </section>
-    <section class="panel" id="omnivoice">
-      <div class="stage-header"><h2>OmniVoice · GPU</h2><span class="stamp" id="omnivoice-health"></span></div>
-      <p class="status" id="omnivoice-status" role="status"></p>
-      <dl class="reading" id="omnivoice-timing"></dl>
-      <canvas id="omnivoice-chart" height="70" role="img" aria-label="CPU-Last des OmniVoice-Workers"></canvas>
-      <small id="omnivoice-resource">CPU, Prozess-RAM und CUDA-Tensorspeicher</small>
-      <audio id="omnivoice-audio" controls hidden aria-label="OmniVoice-Ausgabe"></audio>
-    </section>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark">ScaDS</span>
+      <span class="brand-text"><strong>ScaDS.AI</strong><small>Agentic AI Performance Lab</small></span>
+    </a>
+    <nav class="site-nav" aria-label="Stationen">
+      <a href="/">Übersicht</a>
+      <a href="/kv-cache/">1 · TriAttention</a>
+      <a href="/moe-strata/">2 · Strata</a>
+      <a aria-current="page" href="/tts/">3 · TTS</a>
+    </nav>
   </div>
-  <section class="panel">
-    <h2>Streaming und komplette Datei vergleichen</h2>
-    <p>Startet denselben Text erneut mit der anderen Sopro-Einstellung. Vergleicht den ersten Audioblock im Browser und die gesamte Synthesezeit. Bei direkter Wiedergabe zeigt das Lab zusätzlich den geschätzten Wiedergabestart. RTF ist Synthesezeit geteilt durch Audiodauer.</p>
-    <div class="table-wrap" id="history" hidden><table>
-      <thead><tr><th>Lauf</th><th>Engine</th><th>Erster Block im Browser</th><th>Synthese</th><th>RTF</th></tr></thead><tbody id="runs"></tbody>
-    </table></div>
+</header>
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <p class="eyebrow">Station 03 · Sprachausgabe</p>
+      <h1>Wann hörst du den ersten Ton — und wann ist die Datei fertig?</h1>
+      <p class="lede">Sopro läuft auf der CPU und kann streamen; OmniVoice läuft auf der GPU und liefert eine Datei. Beide bekommen denselben Text und dieselbe Referenzstimme. Du misst den Unterschied zwischen Time-to-first-Audio und Gesamtsynthese — und entscheidest, welche Wartezeit für deinen Agenten zählt.</p>
+    </div>
+    <aside class="fact-card">
+      <p class="fact-label">Lernziel</p>
+      <ul class="clean">
+        <li>Time-to-first-Audio, Synthesezeit und RTF unterscheiden.</li>
+        <li>Streaming und Batch für unterschiedliche Anwendungsfälle abwägen.</li>
+        <li>CPU- und GPU-Pfad mit denselben Eingaben vergleichen.</li>
+      </ul>
+      <p class="fact-meta">Live-Messung · Kopfhörer · eine Referenzstimme</p>
+    </aside>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Grundlage</p>
+        <h2>Zwei Engines, zwei Auslieferungswege</h2>
+      </div>
+      <p>Beide Worker synthetisieren denselben Text. Der Unterschied liegt nicht nur im Modell, sondern auch darin, wann die ersten Audiodaten beim Browser ankommen.</p>
+    </div>
+    <div class="concept-grid">
+      <article class="concept">
+        <span class="term">Sopro · CPU</span>
+        <h3>Autoregressiv auf der CPU</h3>
+        <p>Sopro erzeugt Audio schrittweise auf der CPU. Im Streaming-Modus liefert es PCM-Blöcke, sobald sie entstehen. Im Dateimodus entsteht die vollständige WAV-Ausgabe am Ende.</p>
+      </article>
+      <article class="concept">
+        <span class="term">OmniVoice · GPU</span>
+        <h3>Voice-Clone auf der GPU</h3>
+        <p>OmniVoice nutzt die GPU und eine Referenzaufnahme mit Transkript. Es liefert die vollständige Wellenform; ein Streaming-Modus ist hier nicht vorgesehen.</p>
+      </article>
+      <article class="concept">
+        <span class="term">RTF</span>
+        <h3>Rechenzeit pro Audiodauer</h3>
+        <p>Der Real-Time Factor ist Synthesezeit geteilt durch erzeugte Audiodauer. RTF 0,5 heißt: Die Synthese dauert halb so lange wie das erzeugte Audio. RTF sagt nichts über den ersten Ton.</p>
+      </article>
+    </div>
+    <div class="prompt-diagram">
+      <h3>Vom Text zum hörbaren Ton</h3>
+      <div class="pipeline">
+        <div class="pipeline-node"><strong>Text</strong><span>Normalisierung, Zahlen, Satzzeichen.</span></div>
+        <div class="pipeline-node"><strong>Modell</strong><span>Sopro oder OmniVoice erzeugt Audiobild.</span></div>
+        <div class="pipeline-node"><strong>Codec / WAV</strong><span>PCM-Blöcke oder vollständige Datei.</span></div>
+        <div class="pipeline-node"><strong>Transport</strong><span>Event-Stream zum Browser oder Download.</span></div>
+        <div class="pipeline-node"><strong>WebAudio</strong><span>Einplanen, puffern, hörbar machen.</span></div>
+      </div>
+      <p class="diagram-note">Der Unterschied liegt zwischen Schritt 3 und 5: Streaming schiebt Blöcke, sobald sie entstehen, Batch wartet auf die vollständige Datei. „Erster Block im Browser“ ist noch nicht „Ton im Ohr“ — Wiedergabestart und Ausgabelatenz kommen hinzu.</p>
+    </div>
+    <div class="callout warn" style="margin-top:1rem">
+      <h3>Wartezeit ist nicht gleich Rechenzeit</h3>
+      <p>Ein Batch-Lauf kann insgesamt schnell sein, aber der erste Ton kommt erst am Ende. Streaming kann den ersten Ton früher liefern, auch wenn die Gesamtsynthese ähnlich lange dauert. Für einen sprechenden Agenten zählt meist die Zeit bis zum ersten hörbaren Ton.</p>
+    </div>
+    <div class="callout info" style="margin-top:1rem">
+      <h3>Die GPU ist nicht gratis</h3>
+      <p>OmniVoice läuft hier auf GPU 0, zusammen mit dem KV-Modell. In einem Agenten konkurriert TTS mit dem LLM um dieselbe Karte. Ein guter RTF-Wert im isolierten Lauf kann verschwinden, wenn parallel ein Modell antwortet. Miss deshalb auch den Ende-zu-Ende-Pfad und nicht nur den Worker.</p>
+    </div>
+    <div class="callout learn" style="margin-top:1rem">
+      <h3>Was hier live ist</h3>
+      <p>Beide Worker synthetisieren denselben Text mit derselben Referenzstimme. Die Zeitwerte sind echte Messungen dieses Hosts. Klangqualität und Sprecherähnlichkeit sind subjektiv und keine Messgröße dieser Station.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Versuch</p>
+        <h2>Vergleiche vier Dinge</h2>
+      </div>
+      <p>Beide Engines werden bei jedem Start parallel gemessen. Die Wiedergabe-Auswahl ändert nur, welches Audio du direkt hörst — nicht, welche Anfragen ausgeführt werden.</p>
+    </div>
+    <ol class="steps">
+      <li><strong>Lange Durchsage, Sopro streamt.</strong><p>Starte den langen Text mit Sopro-Streaming und direkter Sopro-Wiedergabe. Notiere den ersten Block im Browser und im Server.</p></li>
+      <li><strong>Gleicher Text, Sopro als Datei.</strong><p>Wechsle den Sopro-Modus auf „Komplette Datei“ und starte erneut. Vergleiche den ersten Block und die Synthesezeit.</p></li>
+      <li><strong>Höre beide Ausgaben.</strong><p>Vergleiche Zahlen, Abkürzungen und Verständlichkeit. Das ist eine subjektive Qualitätsbewertung, keine Messung.</p></li>
+      <li><strong>Entscheide nach Anwendungsfall.</strong><p>Welche Engine eignet sich für eine Live-Antwort, welche für eine vorproduzierte Durchsage? Begründe mit TTFA, Synthesezeit und RTF.</p></li>
+    </ol>
+    <div class="panel">
+      <div class="panel-head"><h2>Einstellungen</h2><span class="stamp">Beide Engines laufen parallel</span></div>
+      <form id="speech-form">
+        <div class="form-actions" style="margin-top:0">
+          <button id="short" type="button" class="secondary">Kurze Bestätigung</button>
+          <button id="long" type="button" class="secondary">Lange Durchsage mit Zahlen</button>
+        </div>
+        <div class="control" style="margin-top:.9rem">
+          <label for="text">Text</label>
+          <textarea id="text" maxlength="500" required></textarea>
+          <p class="help">1–500 Zeichen. Beide Engines erhalten exakt denselben Text.</p>
+        </div>
+        <div class="controls" style="margin-top:1rem">
+          <div class="control">
+            <label for="mode">Sopro-Modus</label>
+            <select id="mode">
+              <option value="stream">Streaming · Blöcke während der Synthese</option>
+              <option value="batch">Komplette Datei · Ausgabe am Ende</option>
+            </select>
+            <p class="help">Nur Sopro hat beide Modi. OmniVoice liefert immer die vollständige Datei.</p>
+          </div>
+          <div class="control">
+            <label for="listen">Direkte Wiedergabe</label>
+            <select id="listen">
+              <option value="sopro">Sopro</option>
+              <option value="omnivoice">OmniVoice</option>
+              <option value="none">Nur messen</option>
+            </select>
+            <p class="help">Ändert nur die Wiedergabe. Beide Engines werden immer gestartet und gemessen.</p>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button id="start" class="primary" type="submit">Beide Engines parallel messen</button>
+          <button id="stop" type="button" class="secondary" disabled>Abbrechen</button>
+        </div>
+      </form>
+      <p class="status" id="session-status" role="status"></p>
+    </div>
+
+    <div class="engine-grid">
+      <section class="engine-card" id="sopro">
+        <div class="panel-head"><h3>Sopro v2 Turbo</h3><span class="badge" id="sopro-health"></span></div>
+        <p class="status" id="sopro-status" role="status"></p>
+        <dl class="reading" id="sopro-timing"></dl>
+        <canvas id="sopro-chart" height="70" role="img" aria-label="CPU-Last des Sopro-Workers"></canvas>
+        <small id="sopro-resource">CPU und Prozess-RAM</small>
+        <div class="audio-block"><audio id="sopro-audio" controls hidden aria-label="Sopro-Ausgabe"></audio></div>
+      </section>
+      <section class="engine-card" id="omnivoice">
+        <div class="panel-head"><h3>OmniVoice</h3><span class="badge" id="omnivoice-health"></span></div>
+        <p class="status" id="omnivoice-status" role="status"></p>
+        <dl class="reading" id="omnivoice-timing"></dl>
+        <canvas id="omnivoice-chart" height="70" role="img" aria-label="CPU-Last des OmniVoice-Workers"></canvas>
+        <small id="omnivoice-resource">CPU, Prozess-RAM und CUDA-Tensorspeicher</small>
+        <div class="audio-block"><audio id="omnivoice-audio" controls hidden aria-label="OmniVoice-Ausgabe"></audio></div>
+      </section>
+    </div>
+
+    <div class="interpretation">
+      <h3>Was der Vergleich zeigt</h3>
+      <p id="tts-summary">Starte beide Engines, um den direkten Vergleich zu sehen.</p>
+    </div>
+    <div class="callout learn" style="margin-top:1rem">
+      <h3>Entscheidungsregel für deinen Agenten</h3>
+      <p>Wenn ein Mensch auf die Antwort wartet, optimiere Time-to-first-Audio und streame. Wenn eine Datei vorproduziert wird, optimiere die vollständige Synthese und nimm den einfacheren Batch-Pfad. Prüfe in beiden Fällen Warteschlange, Wiedergabestart und GPU-Konkurrenz — ein guter RTF allein sagt nicht, wann der erste Ton hörbar ist.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Auswertung</p>
+        <h2>Was die Messwerte bedeuten</h2>
+      </div>
+    </div>
+    <div class="definition-grid">
+      <article class="definition"><h3>Erster Block · Browser</h3><p>Zeit vom Browser-Request bis zum ersten empfangenen PCM-Block. Enthält Verbindungsaufbau, Warteschlange, Modellstart und Transport.</p></article>
+      <article class="definition"><h3>Erster Block · Server</h3><p>Zeit in der aktiven Worker-Ausführung bis zum ersten ausgabefähigen PCM-Block. Isoliert die Wartezeit vor der eigentlichen Synthese besser als der Browser-Wert.</p></article>
+      <article class="definition"><h3>Warteschlange</h3><p>Zeit zwischen Anfrage und Beginn der Worker-Ausführung, wenn bereits ein Lauf aktiv ist. Sie kann TTFA dominieren, ohne dass das Modell langsamer wird.</p></article>
+      <article class="definition"><h3>Synthese</h3><p>Zeit im Worker bis zur vollständigen Ausgabe des Audios. Bei Streaming ist sie nicht identisch mit der Zeit bis zum ersten Block.</p></article>
+      <article class="definition"><h3>RTF</h3><p>Synthesezeit geteilt durch Audiodauer. Kleiner als 1 bedeutet schneller als Echtzeit. Der Wert beschreibt den Durchsatz, nicht die Startlatenz.</p></article>
+      <article class="definition"><h3>CPU, RAM, CUDA</h3><p>Prozesswerte des jeweiligen Workers. CUDA-Tensorspeicher wird nur bei OmniVoice erfasst.</p></article>
+      <article class="definition"><h3>Wiedergabestart</h3><p>Geschätzt aus der geplanten AudioContext-Zeit und der gemeldeten Ausgabelatenz. Keine Mikrofonmessung am Lautsprecher.</p></article>
+    </div>
+    <div class="callout warn" style="margin-top:1rem">
+      <h3>Was der Vergleich nicht zeigt</h3>
+      <ul class="checklist">
+        <li>Keine Bewertung von Klangqualität, Prosodie oder Sprecherähnlichkeit.</li>
+        <li>Keine Produktionslast: nur ein Lauf, keine vielen parallelen Hörer.</li>
+        <li>Keine vollständige Ende-zu-Ende-Latenz vom LLM-Token bis zum Lautsprecher.</li>
+        <li>Keine Aussage über andere Stimmen, Sprachen oder längere Texte.</li>
+      </ul>
+    </div>
+    <p class="note">Die Wiedergabe ist ein zusätzlicher Eindruck, keine Messung der Klangqualität. OmniVoice-Gewichte werden unter CC BY-NC angeboten; der Einsatz hier ist nicht-kommerziell.</p>
+  </section>
+
+  <section class="panel" id="history" hidden>
+    <div class="panel-head"><h2>Läufe dieser Sitzung</h2><span class="stamp">Browser- und Worker-Werte</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Lauf</th><th>Engine</th><th>Erster Block im Browser</th><th>Synthese</th><th>RTF</th></tr></thead>
+        <tbody id="runs"></tbody>
+      </table>
+    </div>
   </section>
 </main>
+<footer class="site-footer">
+  <div class="wrap"><span>ScaDS.AI · Agentic AI Performance Lab</span><span>Lokale Sprachausgabe · Sopro auf CPU, OmniVoice auf GPU</span></div>
+</footer>
 </body>
 </html>
